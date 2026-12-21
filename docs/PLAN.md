@@ -1,0 +1,238 @@
+# DropTray plan
+
+## How to use this file
+1. Read `CLAUDE.md`, then all of "Shared facts" and "Contracts", then only your checkpoint.
+2. Check the status table. If the previous checkpoint is not done, stop and say so.
+3. Work in a build → test → fix loop until every "Done when" item passes.
+4. Commit small steps to `main` with the CPU numbers in the message. Push to `origin` once the checkpoint is done (see "Commits" in `CLAUDE.md`).
+5. Finish by updating the status table and adding anything surprising to "Notes for later sessions".
+
+| # | Checkpoint | Status |
+|---|---|---|
+| 1 | Skeleton, test rig, drag detection | not started |
+| 2 | Tray window appears mid-drag, takes a drop, gives it back | not started |
+| 3 | Many trays: storage, top-bar menu, drag picker, browser images | not started |
+| 4 | Sticky-note UI | not started |
+| 5 | Triggers, shortcut, settings, release | not started |
+
+## Goal
+A drop tray for files on GNOME 46, Ubuntu 24.04, Wayland. The aim is that it works well on Dhruv's machine; other versions come later. Lightweight and smooth beats every feature.
+
+## Shared facts (checked on this machine or in mutter 46.2 source)
+
+**Drag signals**
+- `global.backend.get_dnd()` emits `dnd-enter`, `dnd-position-change(x, y)` and `dnd-leave` for every Wayland drag, including text and browser tabs.
+- They do not say what is dragged. Inside `dnd-enter`, call `global.display.get_selection().get_mimetypes(Meta.SelectionType.SELECTION_DND)`; it is already filled in for Wayland apps.
+- For X11 apps the list may arrive late (not checked). If it is empty, re-check once on the selection's `owner-changed`.
+- `dnd-leave` fires for both a drop and a cancel, and does not say which.
+- Releasing over anything drawn by the shell cancels the drag. Only app windows can take a drop.
+
+**Tray windows**
+- A new Wayland window takes focus when it appears, so the extension must hand focus back.
+- The shell animates new windows from opacity 0 to 255, which would undo our hiding. Call `Main.wm.skipNextEffect(actor)` in `window-created`.
+- Spawn with `Meta.WaylandClient.new(global.context, launcher)` then `.spawnv(global.display, argv)`. This gives `owns_window(win)` (more reliable than `get_pid()`) and `hide_from_window_list(win)`, which removes the window from Alt+Tab and the overview.
+- Do not use `make_dock()`. Dock windows cannot be moved by the user and do not take focus on click, which breaks renaming.
+- Hiding a GTK window destroys its mutter window, so each show triggers `window-created` again.
+- Working example of this pattern: `/usr/share/gnome-shell/extensions/ding@rastersoft.com/`.
+
+**Toolkit**: GJS 1.80, GTK 4.14.5, libadwaita 1.5 (no `Adw.WrapBox`). `Gdk.FileList.new_from_array()` works. The PDF thumbnailer (evince) is installed.
+
+**Reuse from `/home/dhruv/stash`** (Dhruv's own extension; copy the approach and keep the style):
+- `Makefile`: `schemas`, `install`, `pack`, `test`, `nested`, `logs`, with nested data isolated in `.nested/`
+- `stash@dks75/lib/safe.js`: `guard()` around every callback, so nothing throws into the shell
+- `stash@dks75/lib/debug.js`, `debugKeyboard.js`: test-only D-Bus hooks, loaded by an environment variable and left out by `make pack`
+
+## Contracts (do not change without updating this file)
+
+**Files**
+```
+droptray@dks75/
+  metadata.json  extension.js  prefs.js  stylesheet.css  schemas/  icons/
+  lib/   safe.js  iface.js  triggers.js*  dragWatcher.js  trayProcess.js
+         trayWindows.js  indicator.js  debug.js (test only)
+  tray/  main.js  store.js*  importer.js  thumbs.js  trayWindow.js  picker.js  style.css
+tests/   *.test.js  dragsource.js  droptarget.js  drive.js  cpu.sh
+```
+`*` = pure logic with no shell or GTK imports, unit-tested with `gjs -m`. `lib/iface.js` holds the D-Bus XML and is imported by both processes.
+
+**D-Bus** name and interface `io.github.dhruvkshah75.DropTray`, path `/io/github/dhruvkshah75/DropTray`:
+
+| Member | Signature | Meaning |
+|---|---|---|
+| `ShowTray(id, x, y)` | `sii` | `-1,-1` means "extension decides" |
+| `HideTray(id)` | `s` | |
+| `ListTrays()` | → `a(sssu)` | id, name, colour, item count |
+| `NewTray(name)` | `s` → `s` | returns id; empty name means "Tray N" |
+| `ShowPicker(x, y)`, `HidePicker()` | `ii`, – | list of drop targets shown during a drag |
+| signal `TraysChanged` | `a(sssu)` | sent after any change |
+| signal `TrayUsed` | `s` | sent on show and on drop |
+
+**Window title** is how the extension identifies and places a window: `droptray:tray:<id>:<x>,<y>` or `droptray:picker::<x>,<y>`. Set a readable accessible label separately.
+
+**Show sequence** (extension):
+1. `window-created` and `owns_window`: remember the focused window, `skipNextEffect`, opacity 0, `hide_from_window_list`.
+2. Actor `first-frame`: read the title, compute the position from `get_frame_rect()`, then `move_frame`, `make_above`, `raise`, opacity 255.
+3. If the tray took focus, give it back to the remembered window.
+
+**Storage**: `~/.local/share/droptray/trays.json`
+`{version: 1, trays: [{id, name, colour, expanded, items: [{uri, added}]}]}`
+- Written only by the tray app, asynchronously and atomically. If it cannot be parsed, rename it to `trays.json.broken-<time>` and start empty; never overwrite it.
+- The extension reads it once in `enable()` (async) so the menu opens instantly without starting the app, then follows `TraysChanged`.
+
+**Performance rules**
+- No repeating timers. One-shot timers only, each removed in `disable()` or on cancel.
+- `dnd-position-change` does fixed work: a few comparisons, no allocation, no D-Bus, no logging outside debug mode.
+- The app exits 5 minutes after the last window hides, and never while a window is visible.
+
+## Testing rules
+- **Hands-on and CPU:** `make nested` (`gnome-shell --nested --wayland`, isolated as in stash).
+- **Scripted drags:** `make headless` (`gnome-shell --headless --wayland --virtual-monitor 1400x900`). Never script the pointer in `--nested`: on GNOME 46 it goes through XTest and can click in the real session.
+- **CPU:** `make cpu` runs `pidstat -p <pid> 1 60` idle with the extension off, then on, and prints both. Pass = difference ≤ 0.1 percentage points. A hidden tray app must show 0.0%.
+- `make test` passes before every commit.
+- Scripted drags do not replace real ones. List what Dhruv should try by hand at the end of each checkpoint.
+
+---
+
+## Checkpoint 1: Skeleton, test rig, drag detection
+**Outcome:** the extension loads, recognises file drags, ignores all others, and can be tested without a person.
+
+**Build**
+- Extension skeleton, `metadata.json` (`"shell-version": ["46"]`), empty schema, `Makefile`, `.gitignore`, `safe.js`.
+- `triggers.js`: `isFileDrag(mimetypes)`. Starting rule: true for `application/vnd.portal.*` or `image/*`; true for `text/uri-list` unless `text/x-moz-url` is also there (that is a link).
+- `dragWatcher.js`: wraps the three signals into one drag session (start time, position, `isFile`) and logs enter and leave in debug mode.
+- `debug.js`, only when `DROPTRAY_DEBUG=1`: D-Bus `Pointer(steps)` using a Clutter virtual pointer, `Windows()` (title, frame, focused, in Alt+Tab), `State()`, `Shot(path)`.
+- `tests/dragsource.js` (GTK4 window offering files, text, a link or image bytes, chosen by argument), `tests/drive.js` (runs a scripted drag), `tests/cpu.sh`.
+
+**Do first:** prove that headless mode starts and a scripted drag fires `dnd-enter`. If it cannot work, tell Dhruv before building on it; the fallback is manual drags in `make nested`.
+
+**Done when**
+- Scripted file drag logs enter → positions → leave with `isFile: true`; text and link drags give `false`.
+- Mimetype lists from real drags out of Files, Firefox (snap) and Chrome are saved as test fixtures. Dhruv does these drags in `make nested`; until then, say they are missing.
+- Enabling and disabling 10 times leaves no errors and no leftover signal handlers.
+- `make test` and `make cpu` pass.
+
+**Not here:** any window, indicator or setting.
+
+## Checkpoint 2: Tray window appears mid-drag, takes a drop, gives it back
+**Outcome:** the riskiest part works. A plain window appears during a drag without flicker or focus theft, accepts files, and lets them be dragged out.
+
+**Build**
+- `iface.js`; `trayProcess.js` (spawn on a file `dnd-enter`, D-Bus proxy, respawn after a crash only on next use, stop in `disable()`); `trayWindows.js` (the show sequence above).
+- `tray/main.js`: `Adw.Application`, D-Bus methods for one fixed tray `default`, 5-minute exit timer.
+- `trayWindow.js`: undecorated window listing file names, a drop target for `Gdk.FileList`, and a drag source offering a `Gdk.FileList`. Items stay after dragging out.
+- `triggers.js`: `placeNear(pointer, size, workArea)`. Offset 48 px down-right; flip to the other side near an edge; always fully on screen.
+- `tests/droptarget.js`: prints the files it receives.
+- For now, show the tray on every file drag (checkpoint 5 replaces this). Ignore drags that start inside a tray window.
+
+**Done when** (scripted)
+- Drag 3 files from the test source to the tray: it receives exactly those 3. Drag one on to `droptarget.js`: it receives the same path.
+- Focused window is the same before and after the tray appears. The tray is absent from Alt+Tab and the overview.
+- Screenshots across the show sequence never catch the tray at a wrong position.
+- Killing the tray app mid-drag causes no shell error, and the next drag works.
+- Cold and warm time from `dnd-enter` to visible is measured and written in Notes.
+- The hidden app shows 0.0% CPU and exits after its timeout (use a short one via an environment variable in tests).
+
+**By hand:** drag from Files to the tray, then from the tray to Files, Chrome, snap Firefox, VS Code and a terminal.
+
+**Not here:** styling, several trays, saving to disk.
+
+## Checkpoint 3: Many trays, storage, top-bar menu, drag picker, browser images
+**Outcome:** named trays that survive a restart and can be reached from the top bar, with or without a drag.
+
+**Build**
+- `store.js`: create, rename, recolour, delete, add items (no duplicates within a tray), remove items; load and save per the contract. Colours: `yellow pink blue green purple orange`; new trays take the next one.
+- `indicator.js`: top-bar icon and menu listing each tray with a colour dot and count, plus "+ New tray". Clicking a tray shows it. "+ New tray" shows the new tray focused, ready for its name.
+- Drag hover: cache the icon's rectangle at `dnd-enter`; after 400 ms inside it, call `ShowPicker` just below the icon.
+- `picker.js`: small tray-app window with one drop target per tray plus "+ New tray". Dropping adds the files, then closes it. The extension calls `HidePicker` when the drag ends elsewhere.
+- `importer.js`, deciding what a drop contains:
+  1. Local files: store a reference. Files under `/run/user/` (sandbox paths that disappear) are copied instead.
+  2. Raw `image/*` data: save the original bytes.
+  3. An `http(s)` or `data:` URL whose content is an image: fetch with async Gio, limit 100 MB. Refuse anything else with a short message in the tray.
+
+  Saved files go to `~/DropTray/<tray name>/`. Clean both tray and file names (no `/`, no leading dot, never empty) and never overwrite: use `name (2).png`.
+- Minimal rename, colour and delete controls. Deleting a non-empty tray asks first. Renaming a tray does not move files already saved.
+
+**Done when**
+- Unit tests cover the store (including a corrupt file and duplicates) and name cleaning (`../x`, `.hidden`, empty, very long, existing name).
+- Scripted: create 3 trays, drop onto the second through the picker, restart the shell, and all trays and items are still there.
+- The menu opens with correct counts while the tray app is not running.
+- Image bytes and an image URL each become a real file with the right extension; an HTML URL is refused.
+- `make test` and `make cpu` pass.
+
+**By hand:** drag an image from snap Firefox and from Chrome into a tray.
+
+**Not here:** final styling, thumbnails, auto-appear settings.
+
+## Checkpoint 4: Sticky-note UI
+**Outcome:** each tray looks like a sticky note showing its files, each with a small preview you can recognise at a glance.
+
+**Look**
+- A flat square of coloured paper: 4 px corners, soft shadow, small folded bottom-right corner. No title bar and no gradients.
+- Paper: yellow `#FFF2A8`, pink `#FFD3DC`, blue `#CFE6FF`, green `#D5F0C4`, purple `#E4D7FB`, orange `#FFDDB8`. Text `#2B2A26` everywhere. Same in light and dark themes, because paper stays paper.
+- **Expanded:** 300 px wide, 200–480 px tall, then it scrolls. Header: tray name (click to rename), then "6 items · 14.2 MB". Below, 3 columns of 80 px previews with a two-line name, size and a type badge such as `PDF`.
+- **Collapsed:** 220 px wide: name, count, up to 4 previews of 32 px, then "+N". It still accepts drops.
+- **Empty:** "Drop files here". While files are dragged over it: a 2 px dashed outline in the text colour.
+
+**Build**
+- `Gtk.GridView` with `Gtk.MultiSelection` over a `Gio.ListStore`; all styling in `tray/style.css`.
+- `thumbs.js`, async only: `query_info_async` for `thumbnail::path`, size, type and icon. For an image without a cached thumbnail, load it scaled with `GdkPixbuf.Pixbuf.new_from_stream_at_scale_async` (skip above 50 MB). Everything else, including PDFs without a cached thumbnail, shows its type icon.
+- Item actions on hover and by right-click: open (`Gtk.FileLauncher`), show in Files (`open_containing_folder`), remove. Resting 400 ms shows a 320 px preview.
+- Dragging a selected item drags the whole selection. Dragging the count in the header drags everything.
+- Header buttons: new tray, collapse, hide, and a menu with colour and delete. Drag the header to move the window (`Gtk.WindowHandle`).
+- Missing files: greyed preview, struck-through name, "Missing" badge, only "remove" offered, left out of drags. Checked when the tray is shown and when an item is used.
+- Keyboard: arrows, Enter opens, Delete removes, Ctrl+A selects all, Escape hides. Every button has an accessible label.
+- Animations of 150 ms on collapse, expand, add and remove. None that loop; none when the system has animations off.
+
+**Done when**
+- Screenshots of every state (expanded, collapsed, empty, drag-over, missing, all 6 colours) are reviewed and sent to Dhruv.
+- A tray with 200 images scrolls smoothly and opening it never blocks the app; memory use is written in Notes.
+- Scripted: select 3 items and drag them out, target receives 3; drag the header count, target receives all.
+- Deleting a file on disk and showing the tray again marks it missing.
+- A visible, untouched tray shows 0.0% CPU. `make test` and `make cpu` pass.
+
+**Not here:** new triggers or settings.
+
+## Checkpoint 5: Triggers, shortcut, settings, release
+**Outcome:** complete, configurable, documented, and ready for Dhruv to install in the real session.
+
+**Build**
+- `triggers.js`: shake detector `push(x, timeMs) → bool`. At least 3 direction reversals within 400 ms, each leg at least 40 px. Fixed-size state.
+- Auto-appear: one-shot 300 ms timer from a file `dnd-enter`; shows the last-used tray collapsed near the pointer. Replaces checkpoint 2's "always show".
+- When the drag ends: if the pointer is not over the tray, hide it. Never hide a tray the user had already opened, or one they dropped into.
+- Shortcut through `Main.wm.addKeybinding` toggles the last-used tray.
+- Remember each tray's position when it hides; restore it for menu and shortcut opens, moved on screen if monitors changed.
+- Settings and `prefs.js` (libadwaita):
+
+| Key | Default |
+|---|---|
+| `trigger-mode` | `auto` (or `shake`, `indicator`; the indicator always works) |
+| `auto-delay-ms` | 300 |
+| `shake-reversals`, `shake-window-ms`, `shake-min-leg` | 3, 400, 40 |
+| `toggle-shortcut` | `['<Super>z']` |
+| `last-tray`, `positions` | internal |
+
+- `README.md`: what it does, "supports GNOME 46 at this point", install by `make install` and by zip, **log out and back in after installing on Wayland**, and the manual checklist below.
+- `make pack` builds a zip without `debug.js` or tests.
+
+**Done when**
+- Unit tests for shake: real shake, slow wiggle, short legs, straight fast move, vertical shake. For auto-appear: a drag shorter than the delay shows nothing.
+- Scripted: each trigger mode shows the tray only when it should; dropping elsewhere hides it; settings apply without a reload.
+- The zip installs and runs in a clean `.nested/`. `disable()` leaves no timers, keybinding, process or D-Bus name.
+- Full CPU run: off vs on, app hidden, tray visible, and during a 10-second continuous drag. Numbers go in the README.
+
+**Manual checklist (Dhruv, real session, after logging out and in)**
+1. Drag from Files, the desktop, Chrome and snap Firefox into a tray.
+2. Drag one, several and all items out to Files, a browser upload field, a terminal and VS Code.
+3. Shake; hover the top-bar icon; press the shortcut.
+4. Type in an editor while a tray appears: no lost keystrokes, no flicker.
+5. Second monitor, and a full-screen app.
+6. Log out and in: trays, items and positions are back.
+7. Lock and unlock: nothing breaks.
+
+## Later, not now
+GNOME 47–50 (49 replaces `Meta.WaylandClient.spawnv` with `new_subprocess`, and moves `hide_from_window_list` to `Meta.Window`), publishing to extensions.gnome.org, plain text, removing items after dragging out, live watching for moved files.
+
+## Notes for later sessions
+(Add measurements, surprises and decisions here, with the checkpoint number.)
+
+- Not proven yet: scripted drags in headless mode (checkpoint 1 tests this first), and handing focus back without a visible flicker (checkpoint 2).
