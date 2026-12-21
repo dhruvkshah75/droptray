@@ -11,3 +11,22 @@ export function isFileDrag(mimetypes) {
             m.startsWith('application/octet-stream;name=')) ||
         (mimetypes.includes('text/uri-list') && !mimetypes.includes('text/x-moz-url'));
 }
+
+const OFFSET = 48;
+
+/**
+ * Where to put a tray so it is near the pointer but not under it: down and to
+ * the right, on the other side near an edge, and always fully on screen.
+ * @param {number[]} pointer [x, y]
+ * @param {number[]} size [width, height]
+ * @param {{x: number, y: number, width: number, height: number}} area work area of the monitor
+ * @returns {number[]} [x, y] of the top-left corner
+ */
+export function placeNear([px, py], [width, height], area) {
+    const place = (p, size, start, length) => {
+        const end = start + length;
+        const pos = p + OFFSET + size <= end ? p + OFFSET : p - OFFSET - size;
+        return Math.max(start, Math.min(pos, end - size));
+    };
+    return [place(px, width, area.x, area.width), place(py, height, area.y, area.height)];
+}

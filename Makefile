@@ -2,7 +2,7 @@ UUID     := droptray@dks75
 SRC      := $(CURDIR)/$(UUID)
 DEST     := $(HOME)/.local/share/gnome-shell/extensions/$(UUID)
 
-.PHONY: all schemas install uninstall pack test nested drags headless drive cpu logs
+.PHONY: all schemas install uninstall pack test nested drags headless drive $(DRIVES) cpu logs
 
 all: schemas
 
@@ -26,7 +26,7 @@ pack:
 	rm -rf $(BUILD) && mkdir -p $(BUILD)
 	cp -r $(SRC) $(BUILD)/$(UUID)
 	rm -f $(BUILD)/$(UUID)/lib/debug.js $(BUILD)/$(UUID)/schemas/gschemas.compiled
-	gnome-extensions pack $(BUILD)/$(UUID) --force --extra-source=lib --out-dir=$(CURDIR)
+	gnome-extensions pack $(BUILD)/$(UUID) --force --extra-source=lib --extra-source=tray --out-dir=$(CURDIR)
 	rm -rf $(BUILD)
 
 test:
@@ -41,9 +41,13 @@ nested headless: schemas
 drags: schemas
 	tests/shell.sh nested tests/realdrags.sh
 
-# Scripted drags in the headless shell.
+# Scripted drags, each part in a headless shell of its own, side by side. Run one
+# part alone with e.g. `make drive-tray` (do that to compare its timings).
+DRIVES := drive-drags drive-tray drive-idle
 drive: schemas
-	tests/shell.sh headless gjs -m tests/drive.js
+	@$(MAKE) --no-print-directory -k -j3 -Otarget $(DRIVES)
+$(DRIVES): drive-%: schemas
+	@RUN=$@ DROPTRAY_EXIT_MS=8000 tests/shell.sh headless gjs -m tests/drive.js $* 2>.nested/$@.err
 
 # Idle CPU with the extension off and on. Takes about 75 seconds.
 cpu: schemas

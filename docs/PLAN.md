@@ -10,7 +10,7 @@
 | # | Checkpoint | Status |
 |---|---|---|
 | 1 | Skeleton, test rig, drag detection | done |
-| 2 | Tray window appears mid-drag, takes a drop, gives it back | not started |
+| 2 | Tray window appears mid-drag, takes a drop, gives it back | done (real drags by hand still to do) |
 | 3 | Many trays: storage, top-bar menu, drag picker, browser images | not started |
 | 4 | Sticky-note UI | not started |
 | 5 | Triggers, shortcut, settings, release | not started |
@@ -28,7 +28,7 @@ A drop tray for files on GNOME 46, Ubuntu 24.04, Wayland. The aim is that it wor
 - Releasing over anything drawn by the shell cancels the drag. Only app windows can take a drop.
 
 **Tray windows**
-- A new Wayland window takes focus when it appears, so the extension must hand focus back.
+- A new Wayland window takes focus when it appears, so the extension must hand focus back. One that opens during a drag gets the focus only when the drag ends, just before `dnd-leave`.
 - The shell animates new windows from opacity 0 to 255, which would undo our hiding. Call `Main.wm.skipNextEffect(actor)` in `window-created`.
 - Spawn with `Meta.WaylandClient.new(global.context, launcher)` then `.spawnv(global.display, argv)`. This gives `owns_window(win)` (more reliable than `get_pid()`) and `hide_from_window_list(win)`, which removes the window from Alt+Tab and the overview.
 - Do not use `make_dock()`. Dock windows cannot be moved by the user and do not take focus on click, which breaks renaming.
@@ -70,9 +70,9 @@ tests/   *.test.js  dragsource.js  droptarget.js  drive.js  cpu.sh  shell.sh  re
 **Window title** is how the extension identifies and places a window: `droptray:tray:<id>:<x>,<y>` or `droptray:picker::<x>,<y>`. Set a readable accessible label separately.
 
 **Show sequence** (extension):
-1. `window-created` and `owns_window`: remember the focused window, `skipNextEffect`, opacity 0, `hide_from_window_list`.
-2. Actor `first-frame`: read the title, compute the position from `get_frame_rect()`, then `move_frame`, `make_above`, `raise`, opacity 255.
-3. If the tray took focus, give it back to the remembered window.
+1. `window-created` and `owns_window`: `skipNextEffect`, opacity 0, `hide_from_window_list`.
+2. Actor `first-frame`: read the title, compute the position from `get_frame_rect()`, then `move_frame`, `make_above`, `raise`, `get_allocation_box()` (forces the layout), opacity 255.
+3. If the tray gets focus before step 2, or at any time during a drag, give it back to the last window focused outside the tray.
 
 **Storage**: `~/.local/share/droptray/trays.json`
 `{version: 1, trays: [{id, name, colour, expanded, items: [{uri, added}]}]}`
@@ -87,7 +87,7 @@ tests/   *.test.js  dragsource.js  droptarget.js  drive.js  cpu.sh  shell.sh  re
 ## Testing rules
 - **Hands-on and CPU:** `make nested` (`gnome-shell --nested --wayland`, isolated as in stash).
 - **Real drags by hand:** `make drags` is `make nested` with Files, Chrome and snap Firefox already open.
-- **Scripted drags:** `make drive` runs `tests/drive.js` in `make headless` (`gnome-shell --headless --wayland --virtual-monitor 1400x900`). Never script the pointer in `--nested`: on GNOME 46 it goes through XTest and can click in the real session.
+- **Scripted drags:** `make drive` runs the parts of `tests/drive.js` side by side in headless shells (`gnome-shell --headless --wayland --virtual-monitor 1400x900`). Never script the pointer in `--nested`: on GNOME 46 it goes through XTest and can click in the real session.
 - **CPU:** `make cpu` runs `pidstat -p <pid> 1 60` idle in two nested shells side by side, extension off and on, and prints both. Leave the two windows alone while it runs. Pass = difference ≤ 0.1 percentage points. A hidden tray app must show 0.0%.
 - `make test` passes before every commit.
 - Scripted drags do not replace real ones. List what Dhruv should try by hand at the end of each checkpoint.
@@ -236,8 +236,6 @@ GNOME 47–50 (49 replaces `Meta.WaylandClient.spawnv` with `new_subprocess`, an
 ## Notes for later sessions
 (Add measurements, surprises and decisions here, with the checkpoint number.)
 
-- Not proven yet: handing focus back without a visible flicker (checkpoint 2).
-
 **Checkpoint 1**
 - Scripted drags in headless mode work: `dnd-enter`, positions and `dnd-leave` all fire, and the mimetypes are already filled in at `dnd-enter`. The full `make drive` takes about 8 s and passed 16 times in a row, four at a time.
 - Idle CPU (nested, 60 s): off 0.43% / on 0.45%, then off 0.30% / on 0.22%. So the noise between shells is about 0.1 points.
@@ -250,3 +248,16 @@ GNOME 47–50 (49 replaces `Meta.WaylandClient.spawnv` with `new_subprocess`, an
 - A test shell sharing `/run/user/1000` also shares GNOME's `gnome-shell-disable-extensions` crash marker, which can turn off extensions at the next real login. Headless and CPU runs use a private runtime folder; `make nested` removes the marker on exit.
 - Snap Firefox can only open Wayland sockets named `wayland-N` (hence `wayland-9`) and needs a systemd scope, so its dock icon does nothing in the nested shell. Use `make drags`.
 - In the nested shell the first portal app (Files, for example) takes about 25 s to open, because the desktop portal times out waiting for the keyring. In checkpoint 2, do not mistake this for a slow tray app.
+
+**Checkpoint 2**
+- From `dnd-enter` to the first painted frame (headless): 350–430 ms for the very first start, about 160 ms for later cold starts, 4–6 ms when the app is already running. Starting the app blocks the shell once for about 10 ms.
+- Focus comes back without a painted flicker: the debug hook `State().frames` logs what every paint is about to draw (position, focus), and no frame had the tray focused or out of place.
+- Call `launcher.close()` after `spawnv()`. The launcher keeps a copy of the app's Wayland socket, so without it the window of a killed app stays on screen until garbage collection.
+- `GObject.Value.set_boxed()` silently stores null for a `Gdk.FileList` in GJS 1.80. Use `Gdk.ContentProvider.new_for_value(list)`.
+- `get_tab_list(NORMAL_ALL)` still lists the tray; the shell's switcher filters on `skip_taskbar`, and so does our debug hook.
+- The 5-minute exit is GApplication's own `inactivity_timeout`: hiding a tray calls `remove_window()`, showing it calls `add_window()`. No timer of ours.
+- Until storage exists (checkpoint 3), the app exiting, crashing or being disabled forgets the files in the tray. Only files with a local path are accepted.
+- A tray stays open until Escape (click it first) or `HideTray`; checkpoint 5 hides it when the drag ends elsewhere. An open tray does not move when a new drag starts.
+- Memory of the app with a tray open: 166 MB with GTK's default renderer, 65 MB with `GSK_RENDERER=cairo`. Not switched; decide in checkpoint 4, when scrolling 200 previews can be judged.
+- `make drive` runs `drive-drags`, `drive-tray` and `drive-idle` in parallel (about 25 s); output of the shells is in `.nested/drive-*/shell.log`.
+- "Attempting to call back into JSAPI during the sweeping phase" in a test shell's log after "Shutting down GNOME Shell" is harmless: the Wayland client is collected while the shell exits.

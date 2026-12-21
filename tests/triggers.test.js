@@ -1,6 +1,6 @@
 // Run: gjs -m tests/triggers.test.js
 import {exit} from 'system';
-import {isFileDrag} from '../droptray@dks75/lib/triggers.js';
+import {isFileDrag, placeNear} from '../droptray@dks75/lib/triggers.js';
 
 let failures = 0;
 function check(name, cond) {
@@ -30,4 +30,16 @@ const REAL = [
 ];
 for (const [name, isFile, mimetypes] of REAL)
     check(`real drag, ${name}`, isFileDrag(mimetypes) === isFile);
+
+const area = {x: 100, y: 32, width: 1000, height: 800};
+for (const [name, at, size, wanted] of [
+    ['down and right of the pointer', [300, 200], [300, 320], [348, 248]],
+    ['flips left at the right edge', [900, 200], [300, 320], [552, 248]],
+    ['flips up at the bottom edge', [300, 700], [300, 320], [348, 332]],
+    ['flips both ways in the corner', [1090, 820], [300, 320], [742, 452]],
+    ['just fits', [752, 464], [300, 320], [800, 512]],
+    ['stays on screen when neither side fits', [600, 400], [900, 700], [100, 32]],
+    ['too big: keeps the top-left corner on screen', [600, 400], [2000, 2000], [100, 32]],
+])
+    check(`placeNear ${name}`, `${placeNear(at, size, area)}` === `${wanted}`);
 exit(failures ? 1 : 0);

@@ -8,7 +8,7 @@ import GObject from 'gi://GObject';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 
-import {logError} from './safe.js';
+import {guard, logError} from './safe.js';
 
 const DEBUG_IFACE = `
 <node>
@@ -34,11 +34,14 @@ export class DebugService {
                 .create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE)
             : null;
         this._timers = new Set();
+        this._frames = [];
+        this._paintId = global.stage.connect('before-paint', guard('debug frame', () => this._recordFrame()));
         this._impl = Gio.DBusExportedObject.wrapJSObject(DEBUG_IFACE, {
             PointerAsync: ([steps], invocation) => reply(invocation, () => this._run(steps)),
             Windows: () => JSON.stringify(this._windows()),
             State: () => JSON.stringify({
                 drag: this._watcher.session,
+                frames: this._frames,
                 handlers: this._countHandlers(),
             }),
             ShotAsync: ([path], invocation) => reply(invocation, () => this._shot(path)),
@@ -48,10 +51,25 @@ export class DebugService {
 
     destroy() {
         this._impl.unexport();
+        global.stage.disconnect(this._paintId);
         this._timers.forEach(id => GLib.source_remove(id));
         this._timers.clear();
         this._pointer = null;
         this._watcher = null;
+    }
+
+    /** Logs each change in how a tray window was painted, to catch a flicker of one frame. */
+    _recordFrame() {
+        const actor = global.get_window_actors().find(a => a.meta_window?.title?.startsWith('droptray:'));
+        const shown = actor && actor.visible && actor.opacity > 0;
+        const [x, y] = shown ? actor.get_transformed_position() : [];
+        const frame = {shown: !!shown, at: shown ? [x, y] : null, focused: actor?.meta_window.has_focus() ?? false};
+        const last = this._frames.at(-1);
+        if (last && `${last.shown} ${last.at} ${last.focused}` === `${frame.shown} ${frame.at} ${frame.focused}`)
+            return;
+        this._frames.push({time: GLib.get_monotonic_time(), ...frame});
+        if (this._frames.length > 100)
+            this._frames.shift();
     }
 
     async _run(steps) {
@@ -82,10 +100,12 @@ export class DebugService {
     }
 
     _windows() {
-        const altTab = global.display.get_tab_list(Meta.TabList.NORMAL_ALL, null);
+        // The same filter as the shell's own window switcher.
+        const altTab = global.display.get_tab_list(Meta.TabList.NORMAL_ALL, null).filter(w => !w.skip_taskbar);
         return global.get_window_actors().map(({meta_window: w}) => {
             const {x, y, width, height} = w.get_frame_rect();
-            return {title: w.title, frame: [x, y, width, height], focused: w.has_focus(), altTab: altTab.includes(w)};
+            return {title: w.title, frame: [x, y, width, height], focused: w.has_focus(),
+                altTab: altTab.includes(w), overview: !w.skip_taskbar};
         });
     }
 
@@ -106,7 +126,8 @@ export class DebugService {
         };
         const dnd = global.backend.get_dnd();
         return ['dnd-enter', 'dnd-position-change', 'dnd-leave'].map(s => count(dnd, s))
-            .concat(count(global.display.get_selection(), 'owner-changed'));
+            .concat(count(global.display.get_selection(), 'owner-changed'))
+            .concat(['window-created', 'notify'].map(s => count(global.display, s)));
     }
 
     async _shot(path) {

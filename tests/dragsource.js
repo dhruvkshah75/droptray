@@ -3,7 +3,6 @@
 import Gdk from 'gi://Gdk?version=4.0';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
-import GObject from 'gi://GObject';
 import Gtk from 'gi://Gtk?version=4.0';
 import {programArgs} from 'system';
 
@@ -13,13 +12,8 @@ const encode = s => new TextEncoder().encode(s);
 
 function content() {
     switch (kind) {
-    case 'files': {
-        const list = Gdk.FileList.new_from_array(paths.map(p => Gio.File.new_for_path(p)));
-        const value = new GObject.Value();
-        value.init(Gdk.FileList.$gtype);
-        value.set_boxed(list);
-        return Gdk.ContentProvider.new_for_value(value);
-    }
+    case 'files':
+        return Gdk.ContentProvider.new_for_value(Gdk.FileList.new_from_array(paths.map(p => Gio.File.new_for_path(p))));
     case 'text':
         return bytes('text/plain;charset=utf-8', encode('hello'));
     case 'link': // what browsers offer for a link

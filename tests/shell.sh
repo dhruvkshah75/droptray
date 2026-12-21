@@ -26,7 +26,8 @@ if [ "${1:-}" != --inside ]; then
         # Firefox cannot reach any other.
         XDG_RUNTIME_DIR=$(mktemp -d)
         export XDG_RUNTIME_DIR
-        trap 'rm -rf "$XDG_RUNTIME_DIR"' EXIT
+        # The document portal may still have its folder mounted there.
+        trap 'fusermount3 -uqz "$XDG_RUNTIME_DIR/doc" || true; rm -rf "$XDG_RUNTIME_DIR"' EXIT
     else
         # GNOME's marker for "crashed while starting". Left behind by a test
         # shell, it would turn off all extensions at the next real login.

@@ -1,6 +1,7 @@
 // DropTray: a place to put files down in the middle of a drag.
 //
-// This half runs on the desktop's main thread, so it only watches for drags.
+// This half runs on the desktop's main thread, so it only watches for drags and
+// places the tray's window.
 // All file and image work belongs to the separate tray app.
 
 import GLib from 'gi://GLib';
@@ -9,11 +10,15 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {DragWatcher} from './lib/dragWatcher.js';
 import {guard, logError} from './lib/safe.js';
+import {TrayProcess} from './lib/trayProcess.js';
+import {TrayWindows} from './lib/trayWindows.js';
 
 export default class DropTrayExtension extends Extension {
     enable() {
         const debug = GLib.getenv('DROPTRAY_DEBUG') === '1';
-        this._watcher = new DragWatcher(debug);
+        this._process = new TrayProcess(`${this.path}/tray/main.js`);
+        this._watcher = new DragWatcher(debug, () => this._fileDrag());
+        this._windows = new TrayWindows(this._process, this._watcher);
         this._debug = null;
         if (debug)
             this._loadDebug();
@@ -22,8 +27,19 @@ export default class DropTrayExtension extends Extension {
     disable() {
         this._debug?.destroy();
         this._debug = null;
+        this._windows.destroy();
+        this._windows = null;
         this._watcher.destroy();
         this._watcher = null;
+        this._process.destroy();
+        this._process = null;
+    }
+
+    _fileDrag() {
+        // Pressing on a tray focuses it, so this is a drag out of the tray itself.
+        if (this._process.owns(global.display.focus_window))
+            return;
+        this._process.show('default');
     }
 
     /** Test hooks for the nested shell; lib/debug.js is not in the package. */

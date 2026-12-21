@@ -7,9 +7,13 @@ import {guard} from './safe.js';
 import {isFileDrag} from './triggers.js';
 
 export class DragWatcher {
-    /** @param {boolean} debug log each drag's start and end */
-    constructor(debug) {
+    /**
+     * @param {boolean} debug log each drag's start and end
+     * @param {() => void} onFileDrag called once when a drag turns out to carry files
+     */
+    constructor(debug, onFileDrag) {
         this._debug = debug;
+        this._onFileDrag = onFileDrag;
         /** The drag in progress, or null. */
         this.session = null;
         this._selection = global.display.get_selection();
@@ -67,6 +71,8 @@ export class DragWatcher {
         this.session.isFile = isFileDrag(types);
         if (this._debug)
             console.log(`DropTray: enter isFile=${this.session.isFile} ${JSON.stringify(types)}`);
+        if (this.session.isFile)
+            this._onFileDrag();
         return types.length > 0;
     }
 
