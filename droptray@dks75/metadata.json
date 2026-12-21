@@ -1,0 +1,10 @@
+{
+  "uuid": "droptray@dks75",
+  "name": "DropTray",
+  "description": "A tray for files that appears while you drag, so you can put them down and pick them up later.",
+  "shell-version": [
+    "46"
+  ],
+  "settings-schema": "org.gnome.shell.extensions.droptray",
+  "url": "https://github.com/dhruvkshah75/droptray"
+}

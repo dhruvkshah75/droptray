@@ -9,7 +9,7 @@
 
 | # | Checkpoint | Status |
 |---|---|---|
-| 1 | Skeleton, test rig, drag detection | not started |
+| 1 | Skeleton, test rig, drag detection | done, except the real-drag fixtures (waiting for Dhruv's drags in `make drags`) |
 | 2 | Tray window appears mid-drag, takes a drop, gives it back | not started |
 | 3 | Many trays: storage, top-bar menu, drag picker, browser images | not started |
 | 4 | Sticky-note UI | not started |
@@ -51,7 +51,7 @@ droptray@dks75/
   lib/   safe.js  iface.js  triggers.js*  dragWatcher.js  trayProcess.js
          trayWindows.js  indicator.js  debug.js (test only)
   tray/  main.js  store.js*  importer.js  thumbs.js  trayWindow.js  picker.js  style.css
-tests/   *.test.js  dragsource.js  droptarget.js  drive.js  cpu.sh
+tests/   *.test.js  dragsource.js  droptarget.js  drive.js  cpu.sh  shell.sh  realdrags.sh
 ```
 `*` = pure logic with no shell or GTK imports, unit-tested with `gjs -m`. `lib/iface.js` holds the D-Bus XML and is imported by both processes.
 
@@ -86,8 +86,9 @@ tests/   *.test.js  dragsource.js  droptarget.js  drive.js  cpu.sh
 
 ## Testing rules
 - **Hands-on and CPU:** `make nested` (`gnome-shell --nested --wayland`, isolated as in stash).
-- **Scripted drags:** `make headless` (`gnome-shell --headless --wayland --virtual-monitor 1400x900`). Never script the pointer in `--nested`: on GNOME 46 it goes through XTest and can click in the real session.
-- **CPU:** `make cpu` runs `pidstat -p <pid> 1 60` idle with the extension off, then on, and prints both. Pass = difference ≤ 0.1 percentage points. A hidden tray app must show 0.0%.
+- **Real drags by hand:** `make drags` is `make nested` with Files, Chrome and snap Firefox already open.
+- **Scripted drags:** `make drive` runs `tests/drive.js` in `make headless` (`gnome-shell --headless --wayland --virtual-monitor 1400x900`). Never script the pointer in `--nested`: on GNOME 46 it goes through XTest and can click in the real session.
+- **CPU:** `make cpu` runs `pidstat -p <pid> 1 60` idle in two nested shells side by side, extension off and on, and prints both. Leave the two windows alone while it runs. Pass = difference ≤ 0.1 percentage points. A hidden tray app must show 0.0%.
 - `make test` passes before every commit.
 - Scripted drags do not replace real ones. List what Dhruv should try by hand at the end of each checkpoint.
 
@@ -235,4 +236,16 @@ GNOME 47–50 (49 replaces `Meta.WaylandClient.spawnv` with `new_subprocess`, an
 ## Notes for later sessions
 (Add measurements, surprises and decisions here, with the checkpoint number.)
 
-- Not proven yet: scripted drags in headless mode (checkpoint 1 tests this first), and handing focus back without a visible flicker (checkpoint 2).
+- Not proven yet: handing focus back without a visible flicker (checkpoint 2).
+
+**Checkpoint 1**
+- Scripted drags in headless mode work: `dnd-enter`, positions and `dnd-leave` all fire, and the mimetypes are already filled in at `dnd-enter`. The full `make drive` takes about 8 s and passed 16 times in a row, four at a time.
+- Idle CPU (nested, 60 s): off 0.43% / on 0.45%, then off 0.30% / on 0.22%. So the noise between shells is about 0.1 points.
+- **Real drags are still missing.** `tests/triggers.test.js` prints `MISSING` for each. After `make drags`, copy the lists from the `DropTray: enter` lines in `.nested/nested/shell.log` into `REAL` there. The next `make nested` or `make drags` overwrites that log.
+- The X11 path (mimetypes arriving late, re-check on `owner-changed`) is written but not tested: headless runs without Xwayland.
+- `tests/shell.sh MODE CMD...` runs a command against a fresh shell and stops it. Set `RUN=<name>` to run several headless ones at once.
+- Scripted input: create the virtual pointer before the app opens, or the app misses the first press. Do not press just because a window has focus; `dragsource.js` adds `:ready` to its title once it sees the pointer.
+- The shell starts in the overview and ignores a request to leave it that comes too early; `drive.js` waits for it.
+- A test shell sharing `/run/user/1000` also shares GNOME's `gnome-shell-disable-extensions` crash marker, which can turn off extensions at the next real login. Headless and CPU runs use a private runtime folder; `make nested` removes the marker on exit.
+- Snap Firefox can only open Wayland sockets named `wayland-N` (hence `wayland-9`) and needs a systemd scope, so its dock icon does nothing in the nested shell. Use `make drags`.
+- In the nested shell the first portal app (Files, for example) takes about 25 s to open, because the desktop portal times out waiting for the keyring. In checkpoint 2, do not mistake this for a slow tray app.
