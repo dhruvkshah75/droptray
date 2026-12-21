@@ -8,12 +8,14 @@ import GObject from 'gi://GObject';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+
 import {guard, logError} from './safe.js';
 
 const DEBUG_IFACE = `
 <node>
   <interface name="org.gnome.Shell.Extensions.DropTray.Debug">
-    <!-- ('move', x, y) · ('press', 0, 0) · ('release', 0, 0) · ('wait', ms, 0); returns when all are done -->
+    <!-- ('move', x, y) · ('press', 0, 0) · ('release', 0, 0) · ('key', keyval, 0) · ('wait', ms, 0); returns when all are done -->
     <method name="Pointer"><arg type="a(sii)" direction="in"/></method>
     <method name="Windows"><arg type="s" direction="out"/></method>
     <method name="State"><arg type="s" direction="out"/></method>
@@ -29,10 +31,11 @@ export class DebugService {
         // Never in --nested: there GNOME 46 sends it through XTest, which can
         // click in the real session. Made now, not on first use, because an app
         // that opens before there is a pointer misses the first press.
-        this._pointer = GLib.getenv('DROPTRAY_HEADLESS') === '1'
-            ? Clutter.get_default_backend().get_default_seat()
-                .create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE)
+        const device = type => GLib.getenv('DROPTRAY_HEADLESS') === '1'
+            ? Clutter.get_default_backend().get_default_seat().create_virtual_device(type)
             : null;
+        this._pointer = device(Clutter.InputDeviceType.POINTER_DEVICE);
+        this._keyboard = device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
         this._timers = new Set();
         this._frames = [];
         this._paintId = global.stage.connect('before-paint', guard('debug frame', () => this._recordFrame()));
@@ -43,6 +46,7 @@ export class DebugService {
                 drag: this._watcher.session,
                 frames: this._frames,
                 handlers: this._countHandlers(),
+                menu: this._menu(),
             }),
             ShotAsync: ([path], invocation) => reply(invocation, () => this._shot(path)),
         });
@@ -55,12 +59,13 @@ export class DebugService {
         this._timers.forEach(id => GLib.source_remove(id));
         this._timers.clear();
         this._pointer = null;
+        this._keyboard = null;
         this._watcher = null;
     }
 
     /** Logs each change in how a tray window was painted, to catch a flicker of one frame. */
     _recordFrame() {
-        const actor = global.get_window_actors().find(a => a.meta_window?.title?.startsWith('droptray:'));
+        const actor = global.get_window_actors().find(a => a.meta_window?.title?.startsWith('droptray:tray:'));
         const shown = actor && actor.visible && actor.opacity > 0;
         const [x, y] = shown ? actor.get_transformed_position() : [];
         const frame = {shown: !!shown, at: shown ? [x, y] : null, focused: actor?.meta_window.has_focus() ?? false};
@@ -82,6 +87,8 @@ export class DebugService {
             else if (what === 'press' || what === 'release')
                 this._pointer.notify_button(now, Clutter.BUTTON_PRIMARY,
                     what === 'press' ? Clutter.ButtonState.PRESSED : Clutter.ButtonState.RELEASED);
+            else if (what === 'key')
+                [Clutter.KeyState.PRESSED, Clutter.KeyState.RELEASED].forEach(s => this._keyboard.notify_keyval(now, a, s));
             else if (what !== 'wait')
                 throw new Error(`unknown step ${what}`);
             await this._sleep(what === 'wait' ? a : STEP_MS);
@@ -97,6 +104,18 @@ export class DebugService {
             });
             this._timers.add(id);
         });
+    }
+
+    /** The top-bar icon and its menu: what each item says, and where to click. */
+    _menu() {
+        const centre = actor => {
+            const {origin, size} = actor.get_transformed_extents();
+            return [origin.x + size.width / 2, origin.y + size.height / 2].map(Math.round);
+        };
+        const button = Main.panel.statusArea['droptray@dks75'];
+        const texts = item => item.get_children().map(c => c.text).filter(t => t);
+        const items = button.menu._getMenuItems().flatMap(i => i._getMenuItems?.() ?? [i]);
+        return {at: centre(button), isOpen: button.menu.isOpen, items: items.map(i => ({texts: texts(i), at: centre(i)}))};
     }
 
     _windows() {

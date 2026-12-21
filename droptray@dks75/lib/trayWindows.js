@@ -4,7 +4,7 @@
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {guard} from './safe.js';
-import {placeNear} from './triggers.js';
+import {keepInside, placeNear} from './triggers.js';
 
 export class TrayWindows {
     /**
@@ -16,6 +16,7 @@ export class TrayWindows {
         this._watcher = watcher;
         this._incoming = null; // a new window, not yet revealed
         this._previous = global.display.focus_window; // the last one focused that is not a tray
+        this._wanted = null; // id of a tray the user asked for, which gets the focus when it shows
         this._ids = [
             global.display.connect('window-created', guard('tray window', (_display, win) => this._created(win))),
             global.display.connect('notify::focus-window', guard('tray focus', () => this._focusChanged())),
@@ -27,6 +28,18 @@ export class TrayWindows {
         this._ids = [];
         this._incoming = null;
         this._previous = null;
+    }
+
+    /** Shows a tray because the user asked for it, so unlike one that shows by itself it gets the focus. */
+    open(id) {
+        const shown = global.get_window_actors().find(a =>
+            this._process.owns(a.meta_window) && a.meta_window.title?.startsWith(`droptray:tray:${id}:`));
+        if (shown) {
+            shown.meta_window.activate(global.get_current_time());
+            return;
+        }
+        this._wanted = id;
+        this._process.call('ShowTray', [id, -1, -1]);
     }
 
     _created(win) {
@@ -58,17 +71,25 @@ export class TrayWindows {
     _reveal(win, actor) {
         if (this._incoming === win)
             this._incoming = null; // from now on a click may focus it
-        const {width, height} = win.get_frame_rect();
-        // droptray:<kind>:<id>:<x>,<y>
-        let [x, y] = win.title.split(':').pop().split(',').map(Number);
-        if (x < 0) {
-            [x, y] = placeNear(global.get_pointer(), [width, height],
-                Main.layoutManager.getWorkAreaForMonitor(global.display.get_current_monitor()));
+        const [app, , id, at] = win.title?.split(':') ?? []; // droptray:<kind>:<id>:<x>,<y>
+        if (app !== 'droptray') { // a menu of the tray, already in its place
+            actor.opacity = 255;
+            return;
         }
+        const {width, height} = win.get_frame_rect();
+        const area = Main.layoutManager.getWorkAreaForMonitor(global.display.get_current_monitor());
+        let [x, y] = at.split(',').map(Number);
+        [x, y] = x < 0
+            ? placeNear(global.get_pointer(), [width, height], area)
+            : keepInside([x, y], [width, height], area);
         win.move_frame(false, x, y);
         win.make_above();
         win.raise();
         actor.get_allocation_box(); // lays it out now, so it is never drawn at its old place
         actor.opacity = 255;
+        if (id && id === this._wanted && !this._watcher.session) {
+            this._wanted = null;
+            win.activate(global.get_current_time());
+        }
     }
 }

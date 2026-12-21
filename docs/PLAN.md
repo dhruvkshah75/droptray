@@ -11,7 +11,7 @@
 |---|---|---|
 | 1 | Skeleton, test rig, drag detection | done |
 | 2 | Tray window appears mid-drag, takes a drop, gives it back | done (real drags by hand still to do) |
-| 3 | Many trays: storage, top-bar menu, drag picker, browser images | not started |
+| 3 | Many trays: storage, top-bar menu, drag picker, browser images | done (real drags by hand still to do) |
 | 4 | Sticky-note UI | not started |
 | 5 | Triggers, shortcut, settings, release | not started |
 
@@ -59,7 +59,7 @@ tests/   *.test.js  dragsource.js  droptarget.js  drive.js  cpu.sh  shell.sh  re
 
 | Member | Signature | Meaning |
 |---|---|---|
-| `ShowTray(id, x, y)` | `sii` | `-1,-1` means "extension decides" |
+| `ShowTray(id, x, y)` | `sii` | `-1,-1` means "extension decides"; an empty id means the first tray, made if there is none |
 | `HideTray(id)` | `s` | |
 | `ListTrays()` | → `a(sssu)` | id, name, colour, item count |
 | `NewTray(name)` | `s` → `s` | returns id; empty name means "Tray N" |
@@ -261,3 +261,16 @@ GNOME 47–50 (49 replaces `Meta.WaylandClient.spawnv` with `new_subprocess`, an
 - Memory of the app with a tray open: 166 MB with GTK's default renderer, 65 MB with `GSK_RENDERER=cairo`. Not switched; decide in checkpoint 4, when scrolling 200 previews can be judged.
 - `make drive` runs `drive-drags`, `drive-tray` and `drive-idle` in parallel (about 25 s); output of the shells is in `.nested/drive-*/shell.log`.
 - "Attempting to call back into JSAPI during the sweeping phase" in a test shell's log after "Shutting down GNOME Shell" is harmless: the Wayland client is collected while the shell exits.
+
+**Checkpoint 3**
+- Idle CPU (nested, 60 s): off 0.22% / on 0.27%. Drag start to visible tray: cold 390, 184, 181 ms, warm 5–6 ms, so many trays and storage cost next to nothing.
+- For now every file drag shows the last tray used since login, or the first one. Checkpoint 5 keeps `last-tray` in the settings.
+- Tests save to `.nested/<run>/DropTray` (`DROPTRAY_DIR`, set in `tests/shell.sh`), never to the real `~/DropTray`. `make drive` clears the trays of the last run first.
+- `HidePicker` is called at the end of every file drag, also one that ends in a drop on the picker. The app first calls `display.sync()`, so that a drop already sent over Wayland is handled before the picker goes.
+- A real image drag out of Chrome (headless, scripted) arrives byte for byte under its own name, from `application/octet-stream;name=`.
+- Firefox, not tested yet: as far as we know it re-encodes a dragged image into each `image/*` type it lists, so those bytes are not the original. We take `image/png` (lossless, but a photo gets bigger and an animation loses its movement). The original is only at the URL in `application/x-moz-file-promise-url`.
+- The menu, popovers and dialogs of a tray are windows of the app too, so `window-created` fires for them. `trayWindows.js` leaves alone anything whose title does not start with `droptray:`.
+- Setting `css_classes` in a constructor drops GTK's own `background` class and makes the window see-through. With `background` and no decorations, round corners come out black. Checkpoint 4 wants 4 px corners, so it must paint the paper on a child instead.
+- `ListBox.remove_all()` also removes the placeholder. `GLib.Bytes` is sliced with `bytes.new_from_bytes(offset, length)`.
+- GJS prints a `Gio.UnixInputStream has been moved` warning once when a drop is read; harmless, and `drive.js` skips it.
+- Disabling the extension (the lock screen does that too) kills the app, so a download or copy running at that moment is lost and may leave part of a file in `~/DropTray`.

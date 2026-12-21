@@ -9,11 +9,12 @@ import {isFileDrag} from './triggers.js';
 export class DragWatcher {
     /**
      * @param {boolean} debug log each drag's start and end
-     * @param {() => void} onFileDrag called once when a drag turns out to carry files
+     * @param {{start: () => void, move: (x: number, y: number) => void, end: () => void}} fileDrag
+     *   called once a drag turns out to carry files, on every move after that, and when it ends
      */
-    constructor(debug, onFileDrag) {
+    constructor(debug, fileDrag) {
         this._debug = debug;
-        this._onFileDrag = onFileDrag;
+        this._fileDrag = fileDrag;
         /** The drag in progress, or null. */
         this.session = null;
         this._selection = global.display.get_selection();
@@ -56,6 +57,8 @@ export class DragWatcher {
         s.x = x;
         s.y = y;
         s.moves++;
+        if (s.isFile)
+            this._fileDrag.move(x, y);
     }
 
     _leave() {
@@ -64,6 +67,8 @@ export class DragWatcher {
         this.session = null;
         if (this._debug && s)
             console.log(`DropTray: leave ${JSON.stringify(s)}`);
+        if (s?.isFile)
+            this._fileDrag.end();
     }
 
     _readTypes() {
@@ -72,7 +77,7 @@ export class DragWatcher {
         if (this._debug)
             console.log(`DropTray: enter isFile=${this.session.isFile} ${JSON.stringify(types)}`);
         if (this.session.isFile)
-            this._onFileDrag();
+            this._fileDrag.start();
         return types.length > 0;
     }
 

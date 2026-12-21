@@ -2,12 +2,17 @@
 // (lib/trayProcess.js), driven over D-Bus, and gone after a while with no window open.
 
 import Adw from 'gi://Adw?version=1';
+import Gdk from 'gi://Gdk?version=4.0';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
+import Gtk from 'gi://Gtk?version=4.0';
 import {programInvocationName} from 'system';
 
 import {APP_ID, IFACE, PATH} from '../lib/iface.js';
+import {importDrop} from './importer.js';
+import {PickerWindow} from './picker.js';
+import {Store, TRAYS_FILE, summary} from './store.js';
 import {TrayWindow} from './trayWindow.js';
 
 const EXIT_MS = Number(GLib.getenv('DROPTRAY_EXIT_MS')) || 5 * 60 * 1000;
@@ -20,7 +25,9 @@ const TrayApp = GObject.registerClass(class TrayApp extends Adw.Application {
             // Counts from when the last window is hidden; GApplication does the timing.
             inactivity_timeout: EXIT_MS,
         });
-        this._tray = null;
+        this._windows = new Map(); // tray id -> TrayWindow, made when first shown
+        this._picker = null;
+        this._unnamed = null; // a new tray whose name is to be edited when it is shown
     }
 
     // Exported before the bus name is taken, so the first call always finds it.
@@ -32,28 +39,94 @@ const TrayApp = GObject.registerClass(class TrayApp extends Adw.Application {
 
     vfunc_startup() {
         super.vfunc_startup();
-        this._tray = new TrayWindow('default');
+        const style = new Gtk.CssProvider();
+        style.load_from_file(Gio.File.new_for_uri(import.meta.url).get_parent().get_child('style.css'));
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), style, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
+        this.store = new Store(TRAYS_FILE, () => this._changed());
     }
 
-    // For now there is one fixed tray, kept in memory; checkpoint 3 adds the rest.
-    _find(id) {
-        if (id !== this._tray.id)
-            throw new Error(`no tray ${id}`);
-        return this._tray;
+    _changed() {
+        this._impl.emit_signal('TraysChanged', new GLib.Variant('(a(sssu))', [this.ListTrays()]));
+        for (const [id, window] of this._windows) {
+            if (this.store.find(id)) {
+                window.refresh();
+            } else {
+                this._windows.delete(id);
+                window.destroy();
+            }
+        }
+    }
+
+    _used(id) {
+        this._impl.emit_signal('TrayUsed', new GLib.Variant('(s)', [id]));
+    }
+
+    /** Puts what was dropped into a tray (null: a new one), and says so if it cannot. */
+    async receive(id, drop) {
+        const tray = this.store.find(id) ?? this.store.create('');
+        this.hold(); // a download may outlast every window
+        const {uris, message} = await importDrop(drop, tray.name);
+        this.release();
+        if (!this.store.find(tray.id)) // deleted meanwhile
+            return;
+        if (uris.length > 0) {
+            this.store.addItems(tray.id, uris);
+            this._used(tray.id);
+        }
+        if (message) {
+            this.ShowTray(tray.id, -1, -1);
+            this._windows.get(tray.id).say(message);
+        }
     }
 
     ShowTray(id, x, y) {
-        const tray = this._find(id);
-        this.add_window(tray); // a listed window keeps the app alive
-        tray.showAt(x, y);
+        const tray = id ? this.store.find(id) : this.store.trays[0] ?? this.store.create('');
+        if (!tray)
+            throw new Error(`no tray ${id}`);
+        if (!this._windows.has(tray.id))
+            this._windows.set(tray.id, new TrayWindow(this, tray));
+        const window = this._windows.get(tray.id);
+        this.add_window(window); // a listed window keeps the app alive
+        window.showAt(x, y);
+        if (this._unnamed === tray.id)
+            window.editName();
+        this._unnamed = null;
+        this._used(tray.id);
     }
 
     HideTray(id) {
-        this._find(id).close();
+        this._windows.get(id)?.close();
     }
 
     ListTrays() {
-        return [[this._tray.id, 'Tray 1', 'yellow', this._tray.count]];
+        return summary(this.store.trays);
+    }
+
+    NewTray(name) {
+        const {id} = this.store.create(name);
+        this._unnamed = id;
+        return id;
+    }
+
+    ShowPicker(x, y) {
+        if (this._picker)
+            return;
+        this._picker = new PickerWindow(this, x, y);
+        this._picker.connect('unrealize', () => (this._picker = null));
+        this._picker.visible = true;
+    }
+
+    /** Called when the drag ends, also when it ends in a drop on the picker itself. */
+    HidePicker() {
+        if (!this._picker)
+            return;
+        // The compositor sent that drop before this call, but on another socket:
+        // fetch it, and let it be handled first.
+        Gdk.Display.get_default().sync();
+        GLib.idle_add(GLib.PRIORITY_LOW, () => {
+            this._picker?.destroy();
+            return GLib.SOURCE_REMOVE;
+        });
     }
 });
 

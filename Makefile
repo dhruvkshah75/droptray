@@ -26,11 +26,13 @@ pack:
 	rm -rf $(BUILD) && mkdir -p $(BUILD)
 	cp -r $(SRC) $(BUILD)/$(UUID)
 	rm -f $(BUILD)/$(UUID)/lib/debug.js $(BUILD)/$(UUID)/schemas/gschemas.compiled
-	gnome-extensions pack $(BUILD)/$(UUID) --force --extra-source=lib --extra-source=tray --out-dir=$(CURDIR)
+	gnome-extensions pack $(BUILD)/$(UUID) --force --extra-source=lib --extra-source=tray --extra-source=icons --out-dir=$(CURDIR)
 	rm -rf $(BUILD)
 
 test:
 	gjs -m tests/triggers.test.js
+	gjs -m tests/store.test.js
+	gjs -m tests/importer.test.js
 
 # Test shells, isolated in .nested/ (see tests/shell.sh). nested is a window for
 # trying things by hand; headless has no screen and takes scripted drags.
@@ -43,11 +45,13 @@ drags: schemas
 
 # Scripted drags, each part in a headless shell of its own, side by side. Run one
 # part alone with e.g. `make drive-tray` (do that to compare its timings).
-DRIVES := drive-drags drive-tray drive-idle
+DRIVES := drive-drags drive-tray drive-idle drive-trays drive-imports
 drive: schemas
-	@$(MAKE) --no-print-directory -k -j3 -Otarget $(DRIVES)
+	@$(MAKE) --no-print-directory -k -j5 -Otarget $(DRIVES)
 $(DRIVES): drive-%: schemas
+	@rm -rf .nested/$@/data/droptray .nested/$@/DropTray
 	@RUN=$@ DROPTRAY_EXIT_MS=8000 tests/shell.sh headless gjs -m tests/drive.js $* 2>.nested/$@.err
+	@[ $* != trays ] || RUN=$@ tests/shell.sh headless gjs -m tests/drive.js restored 2>>.nested/$@.err
 
 # Idle CPU with the extension off and on. Takes about 75 seconds.
 cpu: schemas

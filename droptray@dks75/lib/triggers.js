@@ -23,10 +23,14 @@ const OFFSET = 48;
  * @returns {number[]} [x, y] of the top-left corner
  */
 export function placeNear([px, py], [width, height], area) {
-    const place = (p, size, start, length) => {
-        const end = start + length;
-        const pos = p + OFFSET + size <= end ? p + OFFSET : p - OFFSET - size;
-        return Math.max(start, Math.min(pos, end - size));
-    };
-    return [place(px, width, area.x, area.width), place(py, height, area.y, area.height)];
+    const place = (p, size, end) => p + OFFSET + size <= end ? p + OFFSET : p - OFFSET - size;
+    return keepInside([place(px, width, area.x + area.width), place(py, height, area.y + area.height)], [width, height], area);
+}
+
+/** The nearest position at which a window is fully inside the area, or at least its top-left corner is. */
+export function keepInside([x, y], [width, height], area) {
+    return [
+        Math.max(area.x, Math.min(x, area.x + area.width - width)),
+        Math.max(area.y, Math.min(y, area.y + area.height - height)),
+    ];
 }

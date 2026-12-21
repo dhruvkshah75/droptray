@@ -1,5 +1,5 @@
 // A window whose whole area can be dragged. Run in a test shell:
-//   gjs -m tests/dragsource.js files|text|link|image [PATH...]
+//   gjs -m tests/dragsource.js files|text|link|image|chrome-image|url [PATH... or URL]
 import Gdk from 'gi://Gdk?version=4.0';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -24,8 +24,12 @@ function content() {
         ]);
     case 'image': // only the type matters here, so the PNG signature is enough
         return bytes('image/png', new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    case 'chrome-image':
+        return bytes('application/octet-stream;name="photo.jpg"', new Uint8Array([0xff, 0xd8, 0xff, 0xe0]));
+    case 'url': // UTF-16, as browsers send it
+        return bytes('text/x-moz-url', new Uint8Array(new Uint16Array([...`${paths[0]}\nTitle`].map(c => c.charCodeAt(0))).buffer));
     default:
-        throw new Error('usage: dragsource.js files|text|link|image [PATH...]');
+        throw new Error('usage: dragsource.js files|text|link|image|chrome-image|url [PATH... or URL]');
     }
 }
 
