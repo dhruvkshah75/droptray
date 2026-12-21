@@ -18,20 +18,16 @@ check('text', !isFileDrag(['text/plain;charset=utf-8', 'UTF8_STRING']));
 check('nothing announced', !isFileDrag([]));
 
 // Mimetype lists of real drags, copied from the "DropTray: enter" lines that
-// `make nested` writes to .nested/nested/shell.log. null = not recorded yet.
+// `make drags` writes to .nested/nested/shell.log.
 const REAL = [
     ['Files: two files', true, ['text/plain;charset=utf-8', 'text/uri-list', 'application/x-gtk-local-dnd']],
     ['Firefox (snap): image', true, ['application/x-moz-file-promise-dest-filename', 'text/uri-list', 'application/x-moz-file-promise-url', 'application/x-moz-file-promise', 'image/gif', 'image/jpg', 'image/jpeg', 'image/png', 'application/x-moz-nativeimage', 'STRING', 'UTF8_STRING', 'text/plain; charset=utf-8', 'text/plain', 'text/html', 'text/_moz_htmlinfo', 'text/_moz_htmlcontext', 'application/x-moz-custom-clipdata', 'text/x-moz-url-desc', 'text/x-moz-url-data', '_NETSCAPE_URL', 'text/x-moz-url']],
-    ['Firefox (snap): link', false, null],
-    ['Firefox (snap): tab', false, null],
+    ['Firefox (snap): link', false, ['text/html', '_NETSCAPE_URL', 'text/x-moz-url', 'STRING', 'UTF8_STRING', 'text/plain; charset=utf-8', 'text/plain']],
+    ['Firefox (snap): tab', false, ['text/x-moz-text-internal', 'application/x-moz-tabbrowser-tab']],
     ['Chrome: image', true, ['application/octet-stream;name="photo.jpg"', 'text/plain', 'text/plain;charset=utf-8', 'text/html', 'text/x-moz-url']],
-    ['Chrome: link', false, null],
+    ['Chrome: link', false, ['text/plain', 'text/plain;charset=utf-8', 'text/x-moz-url']],
     ['Chrome: tab', false, ['chromium/x-window-drag']],
 ];
-for (const [name, isFile, mimetypes] of REAL) {
-    if (mimetypes)
-        check(`real drag, ${name}`, isFileDrag(mimetypes) === isFile);
-    else
-        print(`MISSING real drag, ${name}`);
-}
+for (const [name, isFile, mimetypes] of REAL)
+    check(`real drag, ${name}`, isFileDrag(mimetypes) === isFile);
 exit(failures ? 1 : 0);

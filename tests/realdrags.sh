@@ -18,6 +18,9 @@ google-chrome --no-first-run --no-default-browser-check --password-store=basic \
 # A snap wants a systemd scope of its own, which it cannot ask for on this private bus.
 systemd-run --user --scope --quiet --unit="snap.firefox.firefox-$(cat /proc/sys/kernel/random/uuid)" \
     firefox --no-remote --profile "$profiles/firefox" "$page" >/dev/null 2>&1 &
+firefox=$!
 
 tail --pid="$SHELL_PID" -f /dev/null
+# Firefox saves its profile while closing, so deleting that must wait.
+timeout 15 tail --pid="$firefox" -f /dev/null || true
 grep 'DropTray: enter' "$SHELL_LOG" || echo 'No drags were seen.'

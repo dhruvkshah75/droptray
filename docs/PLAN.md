@@ -9,7 +9,7 @@
 
 | # | Checkpoint | Status |
 |---|---|---|
-| 1 | Skeleton, test rig, drag detection | done; real drags still to record: Firefox link, Firefox tab, Chrome link |
+| 1 | Skeleton, test rig, drag detection | done |
 | 2 | Tray window appears mid-drag, takes a drop, gives it back | not started |
 | 3 | Many trays: storage, top-bar menu, drag picker, browser images | not started |
 | 4 | Sticky-note UI | not started |
@@ -241,8 +241,8 @@ GNOME 47–50 (49 replaces `Meta.WaylandClient.spawnv` with `new_subprocess`, an
 **Checkpoint 1**
 - Scripted drags in headless mode work: `dnd-enter`, positions and `dnd-leave` all fire, and the mimetypes are already filled in at `dnd-enter`. The full `make drive` takes about 8 s and passed 16 times in a row, four at a time.
 - Idle CPU (nested, 60 s): off 0.43% / on 0.45%, then off 0.30% / on 0.22%. So the noise between shells is about 0.1 points.
-- Real drags recorded: two files from Files, a Firefox image, a Chrome image, a Chrome tab. Files offers only `text/uri-list` and text here, no portal types. A Chrome image has no `image/*` and no `text/uri-list`: only `application/octet-stream;name="photo.jpg"`, `text/html`, `text/x-moz-url` and text, so the importer in checkpoint 3 must read one of those.
-- **Still missing:** Firefox link, Firefox tab, Chrome link; `tests/triggers.test.js` prints `MISSING` for each. After `make drags`, copy the lists from the `DropTray: enter` lines in `.nested/nested/shell.log` into `REAL` there. The next `make nested` or `make drags` overwrites that log.
+- Real drags recorded: two files from Files, and an image, a link and a tab from both Firefox and Chrome. Files offers only `text/uri-list` and text here, no portal types. A Chrome image has no `image/*` and no `text/uri-list`: only `application/octet-stream;name="photo.jpg"`, `text/html`, `text/x-moz-url` and text, so the importer in checkpoint 3 must read one of those.
+- To record more real drags: `make drags`, then copy the `DropTray: enter` lists into `REAL` in `tests/triggers.test.js`. The next `make drags` or `make nested` overwrites the log.
 - The X11 path (mimetypes arriving late, re-check on `owner-changed`) is written but not tested: headless runs without Xwayland.
 - `tests/shell.sh MODE CMD...` runs a command against a fresh shell and stops it. Set `RUN=<name>` to run several headless ones at once.
 - Scripted input: create the virtual pointer before the app opens, or the app misses the first press. Do not press just because a window has focus; `dragsource.js` adds `:ready` to its title once it sees the pointer.
