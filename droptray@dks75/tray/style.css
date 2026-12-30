@@ -1,4 +1,188 @@
-/* With an opaque background and no decorations, round corners come out black. */
-window.tray {
-    border-radius: 0;
+/* A tray seen from above: a rim around a sunken well, and a lip in front.
+   It follows the light or dark theme and has no colours of its own. */
+@define-color rim mix(@window_bg_color, white, 0.12);
+@define-color floor mix(@window_bg_color, black, 0.09);
+
+window.tray,
+window.picker {
+    border-radius: 14px;
+    outline: 1px solid alpha(white, 0.09);
+    outline-offset: -1px;
+    color: @window_fg_color;
+    background-color: @rim;
+    box-shadow: 0 1px 3px alpha(black, 0.3), 0 6px 16px alpha(black, 0.3);
+}
+.well {
+    margin: 6px;
+    border-radius: 9px;
+    background-color: @floor;
+    box-shadow: inset 0 4px 9px alpha(black, 0.32), inset 0 0 0 1px alpha(black, 0.14);
+    outline: 2px solid transparent;
+    outline-offset: -2px;
+    transition: background-color 150ms, outline-color 150ms;
+}
+
+.body:drop(active) {
+    box-shadow: none; /* the well shows it */
+}
+.body:drop(active) .well {
+    background-color: mix(@floor, currentColor, 0.08);
+    outline-color: alpha(currentColor, 0.5);
+}
+
+/* The lip */
+.title {
+    margin: 9px 16px calc(1.05em + 9px);
+    font-size: 1.12em;
+    font-weight: 700;
+}
+.title text {
+    background: none;
+    box-shadow: inset 0 -2px 0 currentColor;
+    outline: none;
+}
+.count,
+.meta {
+    font-size: 0.82em;
+    font-feature-settings: "tnum";
+}
+.lip .count {
+    margin: 0 16px 9px;
+    opacity: 0.75;
+}
+.controls {
+    padding: 0 10px 0 4px;
+    border-radius: 0 0 14px 0;
+    background-color: @rim; /* covers the end of a long name */
+    opacity: 0;
+    transition: opacity 150ms;
+}
+window.tray:hover .controls,
+.controls:focus-within {
+    opacity: 1;
+}
+.controls button {
+    min-width: 28px;
+    min-height: 28px;
+    margin: 12px 0;
+    padding: 0;
+    border-radius: 7px;
+}
+
+/* Files in the well */
+.files gridview {
+    min-width: 276px;
+    padding: 6px;
+    background: none;
+}
+.files gridview > child {
+    padding: 4px 0;
+    border-radius: 7px;
+    background: none;
+    transition: none;
+}
+.files gridview > child:selected {
+    background-color: alpha(currentColor, 0.16);
+}
+.files gridview > child:focus-visible,
+.title:focus-visible,
+.controls button:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+}
+.file {
+    min-height: 140px;
+    padding: 4px 2px 2px;
+    transition: opacity 150ms;
+}
+.file .name {
+    margin-top: 5px;
+    font-size: 0.86em;
+}
+.file .meta {
+    min-height: 17px;
+}
+.file .meta label:last-child {
+    opacity: 0.75;
+}
+.badge {
+    padding: 0 4px;
+    border-radius: 4px;
+    font-size: 0.9em;
+    font-weight: 700;
+    background-color: alpha(currentColor, 0.14);
+}
+.print {
+    border-radius: 3px;
+    box-shadow: 0 0 0 1px alpha(black, 0.2), 0 2px 4px alpha(black, 0.35);
+}
+picture.missing {
+    opacity: 0.4;
+    filter: grayscale(1);
+}
+.name.missing {
+    text-decoration: line-through;
+}
+.actions {
+    opacity: 0;
+    border-radius: 7px;
+    background-color: @rim;
+    box-shadow: 0 1px 3px alpha(black, 0.4);
+}
+.file:hover .actions {
+    opacity: 1;
+}
+.actions button {
+    min-width: 26px;
+    min-height: 26px;
+    padding: 0;
+    border-radius: 7px;
+}
+.controls image,
+.actions image {
+    -gtk-icon-size: 14px;
+}
+.file.leaving {
+    opacity: 0;
+}
+.file.fresh {
+    animation: land 150ms ease-in;
+}
+@keyframes land {
+    from { opacity: 0; transform: translateY(-10px) scale(1.12); }
+}
+
+/* The other things the well can show */
+.empty {
+    min-width: 288px;
+    padding: 34px 0;
+}
+.folded {
+    min-width: 184px;
+    padding: 10px 12px;
+}
+.question {
+    min-width: 180px;
+    padding: 14px;
+}
+
+/* The list under the top-bar icon: one place to drop per tray */
+window.picker list {
+    margin: 6px;
+    background: none;
+}
+window.picker row {
+    padding: 0;
+    margin-bottom: 4px;
+    border-radius: 9px;
+    background-color: @floor;
+}
+window.picker row:last-child {
+    margin-bottom: 0;
+}
+window.picker row:drop(active) {
+    background-color: mix(@floor, currentColor, 0.08);
+    outline: 2px solid alpha(currentColor, 0.5);
+    outline-offset: -2px;
+    box-shadow: none;
 }

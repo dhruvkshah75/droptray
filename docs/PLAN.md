@@ -12,7 +12,7 @@
 | 1 | Skeleton, test rig, drag detection | done |
 | 2 | Tray window appears mid-drag, takes a drop, gives it back | done (real drags by hand still to do) |
 | 3 | Many trays: storage, top-bar menu, drag picker, browser images | done (real drags by hand still to do) |
-| 4 | Sticky-note UI | not started |
+| 4 | Tray UI | done (real drags by hand still to do) |
 | 5 | Triggers, shortcut, settings, release | not started |
 
 ## Goal
@@ -50,7 +50,7 @@ droptray@dks75/
   metadata.json  extension.js  prefs.js  stylesheet.css  schemas/  icons/
   lib/   safe.js  iface.js  triggers.js*  dragWatcher.js  trayProcess.js
          trayWindows.js  indicator.js  debug.js (test only)
-  tray/  main.js  store.js*  importer.js  thumbs.js  trayWindow.js  picker.js  style.css
+  tray/  main.js  store.js*  importer.js  thumbs.js  fileCell.js  trayWindow.js  picker.js  style.css
 tests/   *.test.js  dragsource.js  droptarget.js  drive.js  cpu.sh  shell.sh  realdrags.sh
 ```
 `*` = pure logic with no shell or GTK imports, unit-tested with `gjs -m`. `lib/iface.js` holds the D-Bus XML and is imported by both processes.
@@ -164,30 +164,30 @@ tests/   *.test.js  dragsource.js  droptarget.js  drive.js  cpu.sh  shell.sh  re
 
 **Not here:** final styling, thumbnails, auto-appear settings.
 
-## Checkpoint 4: Sticky-note UI
-**Outcome:** each tray looks like a sticky note showing its files, each with a small preview you can recognise at a glance.
+## Checkpoint 4: Tray UI
+**Outcome:** each tray looks like a tray you drop things into, showing its files, each with a small preview you can recognise at a glance.
 
-**Look**
-- A flat square of coloured paper: 4 px corners, soft shadow, small folded bottom-right corner. No title bar and no gradients.
-- Paper: yellow `#FFF2A8`, pink `#FFD3DC`, blue `#CFE6FF`, green `#D5F0C4`, purple `#E4D7FB`, orange `#FFDDB8`. Text `#2B2A26` everywhere. Same in light and dark themes, because paper stays paper.
-- **Expanded:** 300 px wide, 200–480 px tall, then it scrolls. Header: tray name (click to rename), then "6 items · 14.2 MB". Below, 3 columns of 80 px previews with a two-line name, size and a type badge such as `PDF`.
-- **Collapsed:** 220 px wide: name, count, up to 4 previews of 32 px, then "+N". It still accepts drops.
-- **Empty:** "Drop files here". While files are dragged over it: a 2 px dashed outline in the text colour.
+**Look** (Dhruv changed this during the checkpoint: a tray, not a sticky note, and no colours)
+- A tray seen from above: a rim around a sunken well where the files lie, and a lip in front with the name, count and buttons. Plain and neutral: it follows the light or dark theme and has no colours of its own.
+- **Expanded:** 300 px wide, 200–480 px tall, then it scrolls. Lip: tray name (click to rename), then "6 items · 14.2 MB". In the well, 3 columns of 80 px previews with a two-line name, size and a type badge such as `PDF`.
+- **Collapsed:** 220 px wide: up to 4 previews of 32 px in a shallow well, then "+N", and the lip. It still accepts drops.
+- **Empty:** a tray icon and "Drop files here". While files are dragged over it, the well darkens and gets an outline.
+- Tray colours stay in `trays.json` and on D-Bus (checkpoint 3's contract), but nothing shows them any more.
 
 **Build**
 - `Gtk.GridView` with `Gtk.MultiSelection` over a `Gio.ListStore`; all styling in `tray/style.css`.
 - `thumbs.js`, async only: `query_info_async` for `thumbnail::path`, size, type and icon. For an image without a cached thumbnail, load it scaled with `GdkPixbuf.Pixbuf.new_from_stream_at_scale_async` (skip above 50 MB). Everything else, including PDFs without a cached thumbnail, shows its type icon.
 - Item actions on hover and by right-click: open (`Gtk.FileLauncher`), show in Files (`open_containing_folder`), remove. Resting 400 ms shows a 320 px preview.
-- Dragging a selected item drags the whole selection. Dragging the count in the header drags everything.
-- Header buttons: new tray, collapse, hide, and a menu with colour and delete. Drag the header to move the window (`Gtk.WindowHandle`).
+- Dragging a selected item drags the whole selection. Dragging the count on the lip drags everything.
+- Lip buttons: new tray, collapse, delete, hide. Drag the lip to move the window (`Gtk.WindowHandle`).
 - Missing files: greyed preview, struck-through name, "Missing" badge, only "remove" offered, left out of drags. Checked when the tray is shown and when an item is used.
 - Keyboard: arrows, Enter opens, Delete removes, Ctrl+A selects all, Escape hides. Every button has an accessible label.
 - Animations of 150 ms on collapse, expand, add and remove. None that loop; none when the system has animations off.
 
 **Done when**
-- Screenshots of every state (expanded, collapsed, empty, drag-over, missing, all 6 colours) are reviewed and sent to Dhruv.
+- Screenshots of every state (expanded, collapsed, empty, drag-over, missing, light and dark) are reviewed and sent to Dhruv.
 - A tray with 200 images scrolls smoothly and opening it never blocks the app; memory use is written in Notes.
-- Scripted: select 3 items and drag them out, target receives 3; drag the header count, target receives all.
+- Scripted: select 3 items and drag them out, target receives 3; drag the count on the lip, target receives all.
 - Deleting a file on disk and showing the tray again marks it missing.
 - A visible, untouched tray shows 0.0% CPU. `make test` and `make cpu` pass.
 
@@ -274,3 +274,19 @@ GNOME 47–50 (49 replaces `Meta.WaylandClient.spawnv` with `new_subprocess`, an
 - `ListBox.remove_all()` also removes the placeholder. `GLib.Bytes` is sliced with `bytes.new_from_bytes(offset, length)`.
 - GJS prints a `Gio.UnixInputStream has been moved` warning once when a drop is read; harmless, and `drive.js` skips it.
 - Disabling the extension (the lock screen does that too) kills the app, so a download or copy running at that moment is lost and may leave part of a file in `~/DropTray`.
+
+**Checkpoint 4**
+- Idle CPU (nested, 60 s): off 0.37% / on 0.35%. A visible tray at rest: 0 ticks in 5 s, once the one garbage collection a few seconds after the last action is over. Hidden app: still 0.
+- Drag start to visible tray: cold 504, 218, 213 ms, warm 6–10 ms (checkpoint 3: 390, 184, 181 and 5–6). The richer window costs about 35 ms cold, about 2 ms warm.
+- 200 images (`make drive-many`): opening a tray of them pauses the app's main loop once for 120–145 ms (making about 90 cells); after that only thumbnails load, in threads. Scrolling: longest pause 10–12 ms.
+- Renderer: kept GTK's default (GPU). Memory with 200 images after scrolling: 248 MB (117 MB its own) vs 140 MB (82 MB) with `GSK_RENDERER=cairo`, but cairo took 1080 ms of CPU for the same scroll against 810 ms, with equal pauses. The app exits 5 minutes after its last tray hides, so the memory is held only while in use.
+- `Adw.Window` with `resizable: false` and no header bar gives rounded corners, a shadow and a window exactly as large as its content (expand, fold and the 200–480 px height come from that). Mutter's frame rect leaves the shadow out, so placement is unchanged; the debug hook and `drive.js` now allow for the shadow.
+- A window hidden and shown again within about 100 ms comes back empty: GTK reuses the Wayland surface, and Mutter's clean-up of the old window takes its content. This was already so in checkpoint 3. Unrealizing on hide makes it worse. Tests wait 150 ms after hiding. Checkpoint 5's shortcut (a held key repeats) must not toggle faster than that.
+- Never hold JS references to the grid's own children (`[...gridView]`, `get_focus_child()`): when collected, GTK runs `unbind` during garbage collection. Cells are kept in a set of our own, from `setup` to `teardown`.
+- Moving one shared button box between cells as they are recycled crashed GTK (SIGSEGV while scrolling). Each cell now makes its own buttons on first hover, shown and hidden by CSS only.
+- `Gtk.WindowHandle` takes any drag inside it as a window move, even with a `DragSource` in the capture phase. The count is an overlay on top of the handle, not inside it.
+- The preview is GTK's own tooltip, so it shows after 500 ms (GTK's fixed delay, not 400). `Tooltip.set_tip_area` turns it off whenever the pointer is outside that area, so it is not used; the file buttons sit at the top of the picture, where the preview does not cover them.
+- `Gtk.EditableLabel` has no ellipsize property; its label (first page of its stack) is set to ellipsize so that a long name does not widen the tray.
+- A tray opened by "New tray" on another tray takes the focus: `trayWindows.js` gives the focus back only when no tray had it (or during a drag).
+- `make drive` has two more parts, `looks` (every state, with screenshots in `.nested/drive-looks/`) and `many` (200 images), and runs 4 at a time: 7 at once made start-up checks flaky.
+

@@ -45,11 +45,11 @@ drags: schemas
 
 # Scripted drags, each part in a headless shell of its own, side by side. Run one
 # part alone with e.g. `make drive-tray` (do that to compare its timings).
-DRIVES := drive-drags drive-tray drive-idle drive-trays drive-imports
+DRIVES := drive-drags drive-tray drive-idle drive-trays drive-imports drive-looks drive-many
 drive: schemas
-	@$(MAKE) --no-print-directory -k -j5 -Otarget $(DRIVES)
+	@$(MAKE) --no-print-directory -k -j4 -Otarget $(DRIVES)
 $(DRIVES): drive-%: schemas
-	@rm -rf .nested/$@/data/droptray .nested/$@/DropTray
+	@mkdir -p .nested && rm -rf .nested/$@/data/droptray .nested/$@/DropTray
 	@RUN=$@ DROPTRAY_EXIT_MS=8000 tests/shell.sh headless gjs -m tests/drive.js $* 2>.nested/$@.err
 	@[ $* != trays ] || RUN=$@ tests/shell.sh headless gjs -m tests/drive.js restored 2>>.nested/$@.err
 

@@ -95,7 +95,7 @@ const TrayApp = GObject.registerClass(class TrayApp extends Adw.Application {
     }
 
     HideTray(id) {
-        this._windows.get(id)?.close();
+        this._windows.get(id)?.hide();
     }
 
     ListTrays() {

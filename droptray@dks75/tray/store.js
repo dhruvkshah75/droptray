@@ -98,6 +98,12 @@ export class Store {
         this._save();
     }
 
+    /** Unfolds a tray, or folds it up. */
+    expand(id, expanded) {
+        this.find(id).expanded = expanded;
+        this._save();
+    }
+
     delete(id) {
         this.trays = this.trays.filter(t => t.id !== id);
         this._save();

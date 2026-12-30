@@ -15,7 +15,8 @@ import {guard, logError} from './safe.js';
 const DEBUG_IFACE = `
 <node>
   <interface name="org.gnome.Shell.Extensions.DropTray.Debug">
-    <!-- ('move', x, y) · ('press', 0, 0) · ('release', 0, 0) · ('key', keyval, 0) · ('wait', ms, 0); returns when all are done -->
+    <!-- ('move', x, y) · ('press', button, 0) · ('release', button, 0), 0 being the primary one ·
+         ('key', keyval, 0) · ('down', keyval, 0) · ('up', keyval, 0) · ('scroll', dy, 0) · ('wait', ms, 0); returns when all are done -->
     <method name="Pointer"><arg type="a(sii)" direction="in"/></method>
     <method name="Windows"><arg type="s" direction="out"/></method>
     <method name="State"><arg type="s" direction="out"/></method>
@@ -67,7 +68,10 @@ export class DebugService {
     _recordFrame() {
         const actor = global.get_window_actors().find(a => a.meta_window?.title?.startsWith('droptray:tray:'));
         const shown = actor && actor.visible && actor.opacity > 0;
-        const [x, y] = shown ? actor.get_transformed_position() : [];
+        const [left, top] = shown ? actor.get_transformed_position() : [];
+        // The actor includes the shadow, the frame does not.
+        const [buffer, inner] = shown ? [actor.meta_window.get_buffer_rect(), actor.meta_window.get_frame_rect()] : [];
+        const [x, y] = shown ? [left + inner.x - buffer.x, top + inner.y - buffer.y] : [];
         const frame = {shown: !!shown, at: shown ? [x, y] : null, focused: actor?.meta_window.has_focus() ?? false};
         const last = this._frames.at(-1);
         if (last && `${last.shown} ${last.at} ${last.focused}` === `${frame.shown} ${frame.at} ${frame.focused}`)
@@ -85,10 +89,14 @@ export class DebugService {
             if (what === 'move')
                 this._pointer.notify_absolute_motion(now, a, b);
             else if (what === 'press' || what === 'release')
-                this._pointer.notify_button(now, Clutter.BUTTON_PRIMARY,
+                this._pointer.notify_button(now, a || Clutter.BUTTON_PRIMARY,
                     what === 'press' ? Clutter.ButtonState.PRESSED : Clutter.ButtonState.RELEASED);
             else if (what === 'key')
                 [Clutter.KeyState.PRESSED, Clutter.KeyState.RELEASED].forEach(s => this._keyboard.notify_keyval(now, a, s));
+            else if (what === 'down' || what === 'up')
+                this._keyboard.notify_keyval(now, a, what === 'down' ? Clutter.KeyState.PRESSED : Clutter.KeyState.RELEASED);
+            else if (what === 'scroll')
+                this._pointer.notify_scroll_continuous(now, 0, a, Clutter.ScrollSource.FINGER, Clutter.ScrollFinishFlags.NONE);
             else if (what !== 'wait')
                 throw new Error(`unknown step ${what}`);
             await this._sleep(what === 'wait' ? a : STEP_MS);

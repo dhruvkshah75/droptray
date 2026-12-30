@@ -9,7 +9,6 @@ import St from 'gi://St';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
-import {COLOURS} from '../tray/store.js';
 import {guard} from './safe.js';
 
 const HOVER_MS = 400;
@@ -40,13 +39,8 @@ export const Indicator = GObject.registerClass(class DropTrayIndicator extends P
     /** @param {Array} trays [id, name, colour, item count] for each */
     setTrays(trays) {
         this._trays.removeAll();
-        for (const [id, name, colour, count] of trays) {
+        for (const [id, name, , count] of trays) {
             const item = new PopupMenu.PopupMenuItem(name);
-            item.insert_child_below(new St.Widget({
-                style_class: 'droptray-dot',
-                style: `background-color: ${COLOURS[colour]};`,
-                y_align: Clutter.ActorAlign.CENTER,
-            }), item.label);
             item.label.x_expand = true;
             item.add_child(new St.Label({text: `${count}`, y_align: Clutter.ActorAlign.CENTER}));
             item.connect('activate', guard('open tray', () => this._open(id)));

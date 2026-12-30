@@ -46,7 +46,9 @@ export class TrayWindows {
         if (!this._process.owns(win))
             return;
         const actor = win.get_compositor_private();
-        this._incoming = win;
+        // Someone at work in one tray may open the next, or its menu, with the focus.
+        if (this._watcher.session || !this._process.owns(global.display.focus_window))
+            this._incoming = win;
         Main.wm.skipNextEffect(actor); // the opening animation would make it visible
         actor.opacity = 0;
         this._process.hideFromWindowList(win);

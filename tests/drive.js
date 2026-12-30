@@ -1,5 +1,5 @@
 // Scripted drags, run by `make drive` inside headless shells, one per part:
-//   gjs -m tests/drive.js drags|tray|idle|trays|restored|imports
+//   gjs -m tests/drive.js drags|tray|idle|trays|restored|imports|looks|many
 import GdkPixbuf from 'gi://GdkPixbuf';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -104,12 +104,15 @@ async function hideTray() {
     for (const [id] of await list())
         await tray.HideTrayAsync(id);
     await trayGone();
+    await sleep(150); // shown again at once, a window comes back empty (see Notes, checkpoint 4)
 }
 const list = async () => (await tray.ListTraysAsync())[0];
 const counts = async () => (await list()).map(t => t[3]);
 const trayCount = async () => (await counts())[0];
 
-/** Pixels outside `frame` (and the clock) that differ between two screenshots. */
+const SHADOW = 24; // how far a tray's shadow reaches
+
+/** Pixels outside `frame` and its shadow (and the clock) that differ between two screenshots. */
 function changedOutside(a, b, [fx, fy, fw, fh]) {
     const [p, q] = [a, b].map(path => GdkPixbuf.Pixbuf.new_from_file(path));
     const [s, t, n, stride] = [p.get_pixels(), q.get_pixels(), p.n_channels, p.rowstride];
@@ -117,12 +120,15 @@ function changedOutside(a, b, [fx, fy, fw, fh]) {
     for (let y = 40; y < p.height; y++) {
         for (let x = 0; x < p.width; x++) {
             const i = y * stride + x * n;
-            if ((s[i] !== t[i] || s[i + 1] !== t[i + 1]) && !(x >= fx && x < fx + fw && y >= fy && y < fy + fh))
+            if ((s[i] !== t[i] || s[i + 1] !== t[i + 1]) && !(x >= fx - SHADOW && x < fx + fw + SHADOW && y >= fy - SHADOW && y < fy + fh + SHADOW))
                 changed++;
         }
     }
     return changed;
 }
+
+/** The middle of the picture of the i-th file of an unfolded tray. */
+const cell = ({frame: [x, y]}, i) => [x + 58 + 92 * (i % 3), y + 60 + 154 * Math.floor(i / 3)];
 
 /** Drags files until the tray shows. Returns its window and the time that took, still mid-drag. */
 async function dragUntilTray(from, to, name) {
@@ -167,6 +173,33 @@ async function letGo(name) {
     check(`${name}: focus stays with the source after the drag`, !taken && (await find('dragsource:')).focused);
 }
 
+/** Opens droptarget.js. `take(from)` drags from there onto it and returns the paths that arrive. */
+async function openTarget() {
+    const app = Gio.Subprocess.new(['gjs', '-m', 'tests/droptarget.js'], Gio.SubprocessFlags.STDOUT_PIPE);
+    const out = new Gio.DataInputStream({base_stream: app.get_stdout_pipe()});
+    const to = centre(await until('the drop target', async () => {
+        const win = await find('droptarget');
+        return win?.focused && win.frame[2] > 0 && win;
+    }));
+    const take = async from => {
+        await pointer([['move', ...from], ['wait', 50, 0], ['press', 0, 0], ...line(from, to), ['wait', 100, 0]]);
+        await pointer([['release', 0, 0], ['wait', 200, 0]]);
+        return new Promise((resolve, reject) => {
+            const timeout = new Gio.Cancellable();
+            const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 3000, () => (timeout.cancel(), GLib.SOURCE_REMOVE));
+            out.read_line_async(0, timeout, (_o, res) => {
+                try {
+                    resolve(JSON.parse(out.read_line_finish_utf8(res)[0]));
+                    GLib.source_remove(id);
+                } catch (e) {
+                    reject(e);
+                }
+            });
+        });
+    };
+    return {take, close: () => app.force_exit()};
+}
+
 async function trayTests(files) {
     const away = ([x, y]) => [x + 180, y + 150];
 
@@ -186,32 +219,12 @@ async function trayTests(files) {
     await pointer([['move', ...centre(await find('droptray:'))], ['press', 0, 0], ['release', 0, 0], ['wait', 100, 0]]);
     check('a click focuses the tray', (await find('droptray:')).focused);
 
-    const target = Gio.Subprocess.new(['gjs', '-m', 'tests/droptarget.js'], Gio.SubprocessFlags.STDOUT_PIPE);
-    const out = new Gio.DataInputStream({base_stream: target.get_stdout_pipe()});
-    const to = centre(await until('the drop target', async () => {
-        const win = await find('droptarget');
-        return win?.focused && win.frame[2] > 0 && win;
-    }));
     const before = (await find('droptray:')).frame;
+    const target = await openTarget();
     const got = [];
-    for (let i = 0; i < files.length; i++) {
-        const from = [before[0] + 60, before[1] + 60 + 40 * i];
-        await pointer([['move', ...from], ['wait', 50, 0], ['press', 0, 0], ...line(from, to), ['wait', 100, 0]]);
-        await pointer([['release', 0, 0], ['wait', 200, 0]]);
-        got.push(await new Promise((resolve, reject) => {
-            const timeout = new Gio.Cancellable();
-            const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 3000, () => (timeout.cancel(), GLib.SOURCE_REMOVE));
-            out.read_line_async(0, timeout, (_o, res) => {
-                try {
-                    resolve(...JSON.parse(out.read_line_finish_utf8(res)[0]));
-                    GLib.source_remove(id);
-                } catch (e) {
-                    reject(e);
-                }
-            });
-        }));
-    }
-    target.force_exit();
+    for (let i = 0; i < files.length; i++)
+        got.push(...await target.take(cell({frame: before}, i)));
+    target.close();
     check('each file comes back out', `${got}` === `${files}`, `${got}`);
     check('files stay after dragging them out', await trayCount() === 3);
     check('dragging out does not move the tray', `${(await find('droptray:')).frame}` === `${before}`);
@@ -269,14 +282,8 @@ const pickerGone = () => until('the picker to go', async () => !await find('drop
 const pickerRow = ({frame: [x, y, w, h]}, row, rows) => [x + Math.round(w / 2), y + Math.round(h * (row + 0.5) / rows)];
 const release = [['wait', 100, 0], ['release', 0, 0], ['wait', 300, 0]];
 
-const [COLOUR, DELETE] = [69, 101]; // how far below the top of the tray these menu items are
-/** Opens the options menu of the open tray and clicks an item. Returns the tray's position. */
-async function trayOption(dy) {
-    const [x, y] = (await find('droptray:tray:')).frame;
-    await click([x + 282, y + 18]);
-    await click([x + 280, y + dy]);
-    return [x, y];
-}
+/** Clicks "Delete tray" on the open tray. */
+const deleteTray = async () => click(control(await find('droptray:tray:'), 1));
 
 async function traysTests(files) {
     check('the menu starts with no trays and no app', (await menuTrays()).length === 0 && !trayRunning());
@@ -323,22 +330,17 @@ async function traysTests(files) {
 
     // Out of one tray and into another, all through our own windows.
     const second = (await list())[1];
-    await tray.ShowTrayAsync(second[0], -1, -1);
+    await tray.ShowTrayAsync(second[0], 700, 300); // with room below for its menu
     await until('the second tray', () => find('droptray:tray:'));
     await sleep(300);
-    const [x, y] = (await find('droptray:tray:')).frame;
-    const row = [x + 60, y + 60];
+    const row = cell(await find('droptray:tray:'), 0);
     await pointer([['move', row[0] + 3, row[1]], ['move', ...row], ['wait', 50, 0]]);
     const picker = await dragToPicker(row);
     await pointer([...line((await menu()).at, pickerRow(picker, 2, 4), 5), ...release]);
     await until('the drop', async () => (await counts())[2] === 1);
     check('a file can be dragged from one tray to another', (await counts())[1] === files.length);
 
-    // The options menu is a window too, but not one to be placed.
-    const [tx, ty] = await trayOption(COLOUR);
-    await click([tx + 280, ty + COLOUR + 4 * 32]);
-    check('the options menu changes the colour', (await list())[1][2] === 'green', JSON.stringify(await list()));
-    await trayOption(DELETE);
+    await deleteTray();
     await shotTo('tray-delete');
     check('deleting a tray with files asks first', (await list()).length === 3);
     await pointer([['key', 0xff1b, 0], ['wait', 400, 0]]);
@@ -434,8 +436,8 @@ async function restoredTests(files) {
     await until('the tray', () => find('droptray:tray:'));
     check('and so has the app', `${await counts()}` === `0,${files.length},1,0`, `${await counts()}`);
     await sleep(300);
-    const [x, y] = await trayOption(DELETE);
-    await click([x + 225, y + 220]);
+    await deleteTray();
+    await click(at(await find('droptray:tray:'), [215, 90]));
     await trayGone();
     check('confirming deletes the tray but not its files', `${await counts()}` === '0,1,0' &&
         `${await menuTrays()}` === 'Photos 0,Work 1,Empty 0' && files.every(f => GLib.file_test(f, GLib.FileTest.EXISTS)), `${await menuTrays()}`);
@@ -448,11 +450,6 @@ async function idleTests(files) {
     });
 
     // DROPTRAY_EXIT_MS is 8000 here (Makefile).
-    const ticks = pid => {
-        const [, stat] = GLib.file_get_contents(`/proc/${pid}/stat`);
-        const f = new TextDecoder().decode(stat).split(') ')[1].split(' ');
-        return Number(f[11]) + Number(f[12]);
-    };
     await sleep(9000);
     check('a visible tray keeps the app alive', trayRunning());
     const pid = trayPid();
@@ -463,6 +460,233 @@ async function idleTests(files) {
     check('the hidden app uses no CPU', trayRunning() && ticks(pid) === start, `${ticks(pid) - start} ticks in 5 s`);
     await until('the idle app to exit', () => !GLib.file_test(`/proc/${pid}`, GLib.FileTest.EXISTS));
     check('the idle app exits', !trayRunning());
+}
+
+const CTRL = 0xffe3;
+const [LIP, NAME, COUNT] = [[150, 38], [36, 37], [36, 18]]; // from the bottom left of a tray
+const at = ({frame: [x, y, , h]}, [dx, dy]) => [x + dx, y + h - dy];
+/** The buttons on the lip, counted from the right: 0 hide, 1 delete, 2 fold, 3 new tray. */
+const control = ({frame: [x, y, w, h]}, i) => [x + w - 24 - 28 * i, y + h - 28];
+const ticks = pid => {
+    const [, stat] = GLib.file_get_contents(`/proc/${pid}/stat`);
+    const f = new TextDecoder().decode(stat).split(') ')[1].split(' ');
+    return Number(f[11]) + Number(f[12]);
+};
+
+/** Wallpapers cut to the given sizes. */
+function makeImages(dir, sizes) {
+    const dirPath = '/usr/share/backgrounds';
+    const walls = GLib.Dir.open(dirPath, 0);
+    const names = [];
+    for (let name = walls.read_name(); name; name = walls.read_name()) {
+        if (/by_.*\.(jpg|png)$/.test(name))
+            names.push(name);
+    }
+    const large = names.sort().map(n => GdkPixbuf.Pixbuf.new_from_file_at_scale(`${dirPath}/${n}`, 1920, 1080, true));
+    return sizes.map(([name, width, height], i) => {
+        const wall = large[i % large.length];
+        const [w, h] = [Math.min(width, wall.width), Math.min(height, wall.height)];
+        const path = `${dir}/${name}`;
+        wall.new_subpixbuf((wall.width - w) >> 1, (wall.height - h) >> 1, w, h).savev(path, name.endsWith('.png') ? 'png' : 'jpeg', [], []);
+        return path;
+    });
+}
+
+/** A fresh tray open at (x, y), holding `files`. Returns its id. */
+async function trayWith(name, files, x, y) {
+    // Only the extension can start the app.
+    await click((await menu()).at);
+    await click((await menu()).items.at(-1).at);
+    await until('the new tray', () => find('droptray:tray:'));
+    await sleep(500);
+    await type(`${name}\n`);
+    const [id] = (await list()).at(-1);
+    await hideTray();
+    await tray.ShowTrayAsync(id, x, y);
+    await until(name, () => find(`droptray:tray:${id}:`));
+    await sleep(300);
+    if (files.length > 0) {
+        await withSource('files', files, async from => {
+            await pointer([['press', 0, 0], ...line(from, [x + 150, y + 90]), ...release]);
+        });
+        await until('the files', async () => (await list()).find(t => t[0] === id)[3] === files.length);
+        await sleep(500);
+    }
+    return id;
+}
+
+/** What a tray looks like and what its files, keys and buttons do. Leaves a picture of every state. */
+async function looksTests() {
+    const dir = GLib.dir_make_tmp('droptray-looks-XXXXXX');
+    const images = makeImages(dir, [['Mount Fuji at dawn.jpg', 1600, 900], ['IMG_20240611_184205.jpg', 700, 1080], ['Panorama.png', 1900, 500]]);
+    const others = ['Lease 2025 signed.pdf', 'notes.txt', 'budget.xlsx', 'site-backup.zip'].map((name, i) => {
+        GLib.file_set_contents(`${dir}/${name}`, name === 'Lease 2025 signed.pdf' ? '%PDF-1.4\n'.padEnd(284000, ' ') : 'x'.repeat(700 * (i + 1) ** 5));
+        return `${dir}/${name}`;
+    });
+    GLib.mkdir(`${dir}/Holiday`, 0o755);
+    const all = [images[0], others[0], images[1], others[1], images[2], others[2], others[3], `${dir}/Holiday`];
+    const id = await trayWith('Photos', [], 540, 200);
+    const shown = () => find(`droptray:tray:${id}:`);
+    const target = await openTarget();
+    const drop = paths => withSource('files', paths, async from => {
+        await pointer([['press', 0, 0], ...line(from, at(await shown(), [150, 90])), ['wait', 200, 0]]);
+        await shotTo(`look-drag-over-${paths.length}`);
+        await pointer(release);
+        await sleep(500);
+    });
+    try {
+        await pointer([['move', 1390, 890], ['wait', 300, 0]]);
+        await shotTo('look-empty');
+        check('an empty tray is 300 wide', (await shown()).frame[2] === 300, `${(await shown()).frame}`);
+        await drop(all);
+        await pointer([['move', 1390, 890], ['wait', 300, 0]]);
+        await shotTo('look-files');
+        const {frame} = await shown();
+        check('a tray is 200 to 480 high', frame[2] === 300 && frame[3] >= 200 && frame[3] <= 480, `${frame}`);
+        check('dropping does not move it', `${frame.slice(0, 2)}` === '540,200', `${frame}`);
+
+        check('dragging one file gives that one', `${await target.take(cell({frame}, 1))}` === others[0]);
+        await click(cell({frame}, 0));
+        await pointer([['down', CTRL, 0]]);
+        await click(cell({frame}, 2));
+        await click(cell({frame}, 4));
+        await pointer([['up', CTRL, 0]]);
+        await shotTo('look-selected');
+        const three = await target.take(cell({frame}, 2));
+        check('dragging a selected file gives all 3 selected', `${three}` === `${images}`, `${three}`);
+        const other = await target.take(cell({frame}, 1));
+        check('dragging one outside the selection gives just that', `${other}` === others[0], `${other}`);
+        const everything = await target.take(at({frame}, COUNT));
+        check('dragging the count gives everything', `${everything}` === `${all}`, `${everything}`);
+        // The buttons lie over the upper part of the picture: they must not get in the way of a drag.
+        const middle = cell({frame}, 0);
+        const viaButton = await target.take([middle[0], middle[1] - 26]).catch(e => [`${e}`]);
+        check('a drag may start on the buttons of a file', viaButton.includes(images[0]), `${viaButton}`);
+
+        await pointer([...line([1390, 890], cell({frame}, 0)), ['wait', 1200, 0]]);
+        await shotTo('look-preview');
+        await pointer([['move', 1390, 890], ['wait', 300, 0], ['move', ...cell({frame}, 1)], ['press', 3, 0], ['release', 3, 0], ['wait', 400, 0]]);
+        await shotTo('look-menu');
+        await pointer([['key', 0xff1b, 0], ['wait', 300, 0]]);
+        check('Escape closes only the menu', !!await shown());
+
+        // Moving, renaming.
+        const top = at({frame}, LIP);
+        await pointer([['move', ...top], ['press', 0, 0], ...line(top, [top[0] - 100, top[1] - 50]), ...release]);
+        const moved = await shown();
+        check('dragging the lip moves the tray', `${moved.frame.slice(0, 2)}` === '440,150', `${moved.frame}`);
+        await click(at(moved, NAME));
+        await pointer([['down', CTRL, 0], ['key', 97, 0], ['up', CTRL, 0]]);
+        const long = 'A tray with a really long name for one note';
+        await type(`${long}\n`);
+        check('a click on the name renames', (await list())[0][1] === long, JSON.stringify(await list()));
+        check('a long name does not widen the tray', (await shown()).frame[2] === 300, `${(await shown()).frame}`);
+        await shotTo('look-long-name');
+
+        // Keys. The first click selects; Delete then removes only that one.
+        await click(cell(moved, 3));
+        await pointer([['key', 0xffff, 0], ['wait', 500, 0]]);
+        check('Delete removes the selected file from the tray', await trayCount() === all.length - 1 && GLib.file_test(others[1], GLib.FileTest.EXISTS), `${await counts()}`);
+        await click(cell(moved, 0));
+        await pointer([['down', CTRL, 0], ['key', 97, 0], ['up', CTRL, 0], ['wait', 200, 0]]);
+        await shotTo('look-all-selected');
+        check('Ctrl+A selects everything', (await target.take(cell(moved, 1))).length === all.length - 1);
+
+        // Missing.
+        GLib.unlink(images[1]);
+        await click(at(moved, [290, 300]));
+        await pointer([['key', 0xff1b, 0], ['wait', 300, 0]]);
+        check('Escape hides the tray', !await shown());
+        await tray.ShowTrayAsync(id, 440, 150);
+        await until('the tray', shown);
+        await pointer([['move', 1390, 890], ['wait', 600, 0]]);
+        await shotTo('look-missing');
+        const present = await target.take(at(moved, COUNT));
+        check('a missing file is left out', present.length === all.length - 2 && !present.includes(images[1]), `${present}`);
+
+        // Folded.
+        await click(control(await shown(), 2));
+        await pointer([['move', 1390, 890], ['wait', 400, 0]]);
+        await shotTo('look-folded');
+        const folded = await shown();
+        check('folded up it is 220 wide', folded.frame[2] === 220 && folded.frame[3] < 140, `${folded.frame}`);
+        await drop([others[1]]);
+        check('and still takes files', await trayCount() === all.length);
+        await deleteTray();
+        await shotTo('look-question');
+        check('deleting asks first', (await list()).length === 1);
+        await pointer([['key', 0xff1b, 0], ['wait', 300, 0]]);
+        check('Escape there only says no', !!await shown() && (await list()).length === 1);
+
+        await pointer([['move', 1390, 890]]);
+        await sleep(8000); // garbage collection follows once, some seconds after the last action
+        const start = ticks(trayPid());
+        await sleep(5000);
+        check('a visible tray at rest uses no CPU', ticks(trayPid()) === start, `${ticks(trayPid()) - start} ticks in 5 s`);
+
+        await click(control(await shown(), 2));
+        await click(control(await shown(), 3));
+        await until('the new tray', async () => (await windows()).filter(w => w.title?.startsWith('droptray:')).length === 2);
+        await sleep(400);
+        await type('Second\n');
+        check('"New tray" on a tray opens one ready for its name', (await list())[1]?.[1] === 'Second', JSON.stringify(await list()));
+
+        // The dark theme.
+        GLib.spawn_command_line_sync('gsettings set org.gnome.desktop.interface color-scheme prefer-dark');
+        await sleep(800);
+        await shotTo('look-dark');
+    } finally {
+        target.close();
+        GLib.spawn_command_line_sync(`rm -r ${dir}`);
+    }
+}
+
+/** 200 images: opening and scrolling must never keep the app busy for long. */
+async function manyTests() {
+    const dir = GLib.dir_make_tmp('droptray-many-XXXXXX');
+    try {
+        const files = makeImages(dir, Array.from({length: 200}, (_, i) => [`photo-${i}.jpg`, 1920, 1080]));
+        const id = await trayWith('Many', files, 500, 200);
+        await killTray(); // the next start has everything to load
+        // The longest the app takes to answer is the longest its main loop was blocked.
+        const longest = async (what, fn) => {
+            let [max, done] = [0, false];
+            const work = fn().finally(() => (done = true));
+            while (!done) {
+                const start = GLib.get_monotonic_time();
+                await list();
+                max = Math.max(max, (GLib.get_monotonic_time() - start) / 1000);
+                await sleep(2);
+            }
+            await work;
+            print(`     ${what}: longest pause ${max.toFixed(0)} ms`);
+            return max;
+        };
+        await click((await menu()).at);
+        await click((await menu()).items.at(-1).at); // starts the app with an empty tray
+        await until('the app', () => find('droptray:tray:'));
+        await sleep(500);
+        await hideTray();
+        const open = await longest('opening', async () => {
+            await tray.ShowTrayAsync(id, 500, 200);
+            await sleep(2500);
+        });
+        const win = await find('droptray:tray:');
+        await pointer([['move', ...cell(win, 4)], ['wait', 300, 0]]);
+        const before = ticks(trayPid());
+        const scroll = await longest('scrolling', () => pointer(Array.from({length: 150}, () => ['scroll', 12, 0])));
+        print(`     CPU time for that: ${(ticks(trayPid()) - before) * 10} ms`);
+        await shotTo('many');
+        await pointer([['move', 1390, 890]]);
+        await sleep(1500);
+        const [, smaps] = GLib.file_get_contents(`/proc/${trayPid()}/smaps_rollup`);
+        const kb = key => Number(new RegExp(`^${key}:\\s+(\\d+)`, 'm').exec(new TextDecoder().decode(smaps))[1]);
+        print(`     memory after scrolling: ${(kb('Rss') / 1024).toFixed(0)} MB, of which its own ${((kb('Private_Dirty') + kb('Private_Clean')) / 1024).toFixed(0)} MB`);
+        check('opening 200 images does not block the app', open < 150);
+        check('nor does scrolling them', scroll < 100);
+    } finally {
+        GLib.spawn_command_line_sync(`rm -r ${dir}`);
+    }
 }
 
 async function main() {
@@ -476,7 +700,8 @@ async function main() {
     });
 
     const files = ['CLAUDE.md', 'Makefile', 'docs/PLAN.md'].map(f => GLib.build_filenamev([GLib.get_current_dir(), f]));
-    await {drags: dragTests, tray: trayTests, idle: idleTests, trays: traysTests, imports: importTests, restored: restoredTests}[programArgs[0]](files);
+    await {drags: dragTests, tray: trayTests, idle: idleTests, trays: traysTests, imports: importTests, restored: restoredTests,
+        looks: looksTests, many: manyTests}[programArgs[0]](files);
 }
 
 async function dragTests(files) {
