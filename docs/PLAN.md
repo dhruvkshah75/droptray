@@ -212,7 +212,7 @@ tests/   *.test.js  dragsource.js  droptarget.js  drive.js  cpu.sh  shell.sh  re
 | `toggle-shortcut` | `['<Super>z']` |
 | `last-tray`, `positions` | internal |
 
-- `README.md`: what it does, "supports GNOME 46 at this point", install by `make install` and by zip, **log out and back in after installing on Wayland**, and the manual checklist below.
+- `README.md`, with `docs/icon.svg` at the top: what it does, "supports GNOME 46 at this point", install by `make install` and by zip, **log out and back in after installing on Wayland**, and the manual checklist below.
 - `make pack` builds a zip without `debug.js` or tests.
 
 **Done when**

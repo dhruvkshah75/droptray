@@ -517,6 +517,8 @@ async function trayWith(name, files, x, y) {
 
 /** What a tray looks like and what its files, keys and buttons do. Leaves a picture of every state. */
 async function looksTests() {
+    // The last run ends in the dark theme, and the settings are kept between runs.
+    GLib.spawn_command_line_sync('gsettings reset org.gnome.desktop.interface color-scheme');
     const dir = GLib.dir_make_tmp('droptray-looks-XXXXXX');
     const images = makeImages(dir, [['Mount Fuji at dawn.jpg', 1600, 900], ['IMG_20240611_184205.jpg', 700, 1080], ['Panorama.png', 1900, 500]]);
     const others = ['Lease 2025 signed.pdf', 'notes.txt', 'budget.xlsx', 'site-backup.zip'].map((name, i) => {
