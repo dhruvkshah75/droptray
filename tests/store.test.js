@@ -53,12 +53,14 @@ store.addItems(c.id, ['file:///1']);
 store.removeItems(a.id, ['file:///2']);
 const wanted = [['Photos', 'orange', 2], ['Tray 3', 'blue', 1], ['Tray 4', 'green', 0]];
 check('summary', summary(store.trays).map(t => t.slice(1)), wanted);
-check('every change is announced', changes, 12);
+store.resize(a.id, 500, 400);
+check('every change is announced', changes, 13);
 saved(store);
 check('what is on disk', summary(parse(read(path))).map(t => t.slice(1)), wanted);
 check('loads again', JSON.stringify(new Store(path, () => {}).trays) === JSON.stringify(store.trays));
 
-for (const [i, bad] of ['{"version": 1, "trays": [', '', '[]', '{"version": 2, "trays": []}', '{"version": 1, "trays": [{"id": "x"}]}'].entries()) {
+for (const [i, bad] of ['{"version": 1, "trays": [', '', '[]', '{"version": 2, "trays": []}', '{"version": 1, "trays": [{"id": "x"}]}',
+    '{"version": 1, "trays": [{"id": "x", "name": "", "colour": "pink", "items": [], "size": [300]}]}'].entries()) {
     GLib.file_set_contents(path, bad);
     const before = files().length;
     store = new Store(path, () => {});

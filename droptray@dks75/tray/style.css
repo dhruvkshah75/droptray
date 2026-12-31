@@ -1,22 +1,33 @@
-/* A tray seen from above: a rim around a sunken well, and a lip in front.
-   It follows the light or dark theme and has no colours of its own. */
-@define-color rim mix(@window_bg_color, white, 0.12);
-@define-color floor mix(@window_bg_color, black, 0.09);
+/* A desk tray seen from above, lit from the top: a moulded rim around a well
+   lined with felt, and a lip in front. It follows the light or dark theme and
+   has no colours of its own. */
+@define-color shell mix(@window_bg_color, white, 0.10);
+@define-color felt mix(@window_bg_color, black, 0.13);
 
 window.tray,
 window.picker {
-    border-radius: 14px;
-    outline: 1px solid alpha(white, 0.09);
-    outline-offset: -1px;
+    border-radius: 18px;
     color: @window_fg_color;
-    background-color: @rim;
-    box-shadow: 0 1px 3px alpha(black, 0.3), 0 6px 16px alpha(black, 0.3);
+    background-color: @shell;
+    /* The light falls off towards the front. */
+    background-image: linear-gradient(to bottom, alpha(white, 0.10), alpha(white, 0) 30%, alpha(black, 0.07));
+    box-shadow:
+        inset 0 1px 0 alpha(white, 0.35),
+        inset 0 -1px 0 alpha(black, 0.22),
+        0 0 0 1px alpha(black, 0.16),
+        0 2px 4px alpha(black, 0.22),
+        0 10px 24px alpha(black, 0.30);
 }
 .well {
-    margin: 6px;
-    border-radius: 9px;
-    background-color: @floor;
-    box-shadow: inset 0 4px 9px alpha(black, 0.32), inset 0 0 0 1px alpha(black, 0.14);
+    margin: 9px 9px 0;
+    border-radius: 11px;
+    background-color: @felt;
+    background-image: url("felt.png");
+    box-shadow:
+        inset 0 1px 2px alpha(black, 0.42),
+        inset 0 6px 12px alpha(black, 0.24),
+        inset 0 0 0 1px alpha(black, 0.10),
+        0 1px 0 alpha(white, 0.30); /* the near edge catches the light */
     outline: 2px solid transparent;
     outline-offset: -2px;
     transition: background-color 150ms, outline-color 150ms;
@@ -26,14 +37,14 @@ window.picker {
     box-shadow: none; /* the well shows it */
 }
 .body:drop(active) .well {
-    background-color: mix(@floor, currentColor, 0.08);
-    outline-color: alpha(currentColor, 0.5);
+    background-color: mix(@felt, @accent_bg_color, 0.22);
+    outline-color: @accent_bg_color;
 }
 
 /* The lip */
 .title {
-    margin: 9px 16px calc(1.05em + 9px);
-    font-size: 1.12em;
+    margin: 10px 108px calc(1.05em + 12px) 18px; /* next to the buttons, above the count */
+    font-size: 1.1em;
     font-weight: 700;
 }
 .title text {
@@ -41,105 +52,115 @@ window.picker {
     box-shadow: inset 0 -2px 0 currentColor;
     outline: none;
 }
-.count,
-.meta {
+.count {
     font-size: 0.82em;
     font-feature-settings: "tnum";
 }
 .lip .count {
-    margin: 0 16px 9px;
-    opacity: 0.75;
+    margin: 0 18px 12px;
+    opacity: 0.65;
+}
+.grip {
+    min-width: 40px;
+    min-height: 4px;
+    margin-bottom: 5px;
+    border-radius: 2px;
+    background-color: alpha(currentColor, 0.16);
+    box-shadow: inset 0 1px 1px alpha(black, 0.25), 0 1px 0 alpha(white, 0.25);
+    transition: background-color 150ms;
+}
+.lip:hover .grip {
+    background-color: alpha(currentColor, 0.45);
 }
 .controls {
-    padding: 0 10px 0 4px;
-    border-radius: 0 0 14px 0;
-    background-color: @rim; /* covers the end of a long name */
-    opacity: 0;
-    transition: opacity 150ms;
-}
-window.tray:hover .controls,
-.controls:focus-within {
-    opacity: 1;
+    margin-right: 11px;
+    padding-left: 6px;
 }
 .controls button {
     min-width: 28px;
     min-height: 28px;
-    margin: 12px 0;
     padding: 0;
-    border-radius: 7px;
+    border-radius: 14px;
+    opacity: 0.6;
+    transition: opacity 150ms;
+}
+.controls button:hover,
+.controls button:focus-visible,
+.controls button:checked {
+    opacity: 1;
 }
 
 /* Files in the well */
 .files gridview {
-    min-width: 276px;
-    padding: 6px;
+    padding: 8px 6px;
     background: none;
 }
 .files gridview > child {
-    padding: 4px 0;
-    border-radius: 7px;
+    padding: 0;
+    border-radius: 9px;
     background: none;
     transition: none;
 }
 .files gridview > child:selected {
-    background-color: alpha(currentColor, 0.16);
+    background-color: alpha(@accent_bg_color, 0.30);
 }
 .files gridview > child:focus-visible,
 .title:focus-visible,
 .controls button:focus-visible {
-    outline: 2px solid currentColor;
+    outline: 2px solid @accent_color;
     outline-offset: -2px;
 }
 .file {
-    min-height: 140px;
-    padding: 4px 2px 2px;
-    transition: opacity 150ms;
+    min-width: 84px;
+    min-height: 122px;
+    padding: 2px 3px 0;
+    border-radius: 9px;
+    transition: opacity 150ms, background-color 150ms;
+}
+.file:hover {
+    background-color: alpha(currentColor, 0.07);
 }
 .file .name {
-    margin-top: 5px;
-    font-size: 0.86em;
+    margin-top: 7px;
+    font-size: 0.84em;
 }
-.file .meta {
-    min-height: 17px;
-}
-.file .meta label:last-child {
-    opacity: 0.75;
-}
-.badge {
-    padding: 0 4px;
-    border-radius: 4px;
-    font-size: 0.9em;
-    font-weight: 700;
-    background-color: alpha(currentColor, 0.14);
-}
+/* A photo is a print lying in the tray. */
 .print {
-    border-radius: 3px;
-    box-shadow: 0 0 0 1px alpha(black, 0.2), 0 2px 4px alpha(black, 0.35);
+    border: 3px solid #fdfdfb;
+    border-radius: 2px;
+    background-color: #fdfdfb;
+    box-shadow: 0 0 0 0.5px alpha(black, 0.25), 0 1px 1px alpha(black, 0.30), 0 4px 7px alpha(black, 0.32);
+}
+.folded .print {
+    border-width: 1.5px;
+    box-shadow: 0 0 0 0.5px alpha(black, 0.25), 0 1px 3px alpha(black, 0.40);
+}
+.icon {
+    filter: drop-shadow(0 2px 3px alpha(black, 0.35));
 }
 picture.missing {
     opacity: 0.4;
     filter: grayscale(1);
 }
 .name.missing {
-    text-decoration: line-through;
+    opacity: 0.6;
 }
-.actions {
+.remove {
+    min-width: 22px;
+    min-height: 22px;
+    margin: 1px;
+    padding: 0;
+    border-radius: 11px;
+    color: white;
+    background-color: alpha(black, 0.62);
     opacity: 0;
-    border-radius: 7px;
-    background-color: @rim;
-    box-shadow: 0 1px 3px alpha(black, 0.4);
 }
-.file:hover .actions {
+.file:hover .remove,
+.remove:focus-visible {
     opacity: 1;
 }
-.actions button {
-    min-width: 26px;
-    min-height: 26px;
-    padding: 0;
-    border-radius: 7px;
-}
 .controls image,
-.actions image {
+.remove image {
     -gtk-icon-size: 14px;
 }
 .file.leaving {
@@ -154,11 +175,10 @@ picture.missing {
 
 /* The other things the well can show */
 .empty {
-    min-width: 288px;
     padding: 34px 0;
 }
 .folded {
-    min-width: 184px;
+    min-width: 178px;
     padding: 10px 12px;
 }
 .question {
@@ -168,21 +188,22 @@ picture.missing {
 
 /* The list under the top-bar icon: one place to drop per tray */
 window.picker list {
-    margin: 6px;
+    margin: 9px;
     background: none;
 }
 window.picker row {
     padding: 0;
-    margin-bottom: 4px;
-    border-radius: 9px;
-    background-color: @floor;
+    margin-bottom: 5px;
+    border-radius: 11px;
+    background-color: @felt;
+    background-image: url("felt.png");
+    box-shadow: inset 0 1px 2px alpha(black, 0.42), inset 0 3px 6px alpha(black, 0.18), 0 1px 0 alpha(white, 0.30);
 }
 window.picker row:last-child {
     margin-bottom: 0;
 }
 window.picker row:drop(active) {
-    background-color: mix(@floor, currentColor, 0.08);
-    outline: 2px solid alpha(currentColor, 0.5);
+    background-color: mix(@felt, @accent_bg_color, 0.22);
+    outline: 2px solid @accent_bg_color;
     outline-offset: -2px;
-    box-shadow: none;
 }

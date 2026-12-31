@@ -1,14 +1,15 @@
 <div align="center">
 
-<img src="docs/icon.svg" width="96" alt="">
+<img src="docs/icon.svg" width="128" alt="">
 
 # DropTray
 
-**Put files down in the middle of a drag. Pick them up again in any app.**
+**A tray for your files, right where you need it.**<br>
+Put files down in the middle of a drag, paste screenshots in, and take out just the one you need in any app.
 
-A lightweight GNOME Shell extension for GNOME 46 on Wayland.
+GNOME 46 · Wayland · [Install](#install) · [How to use it](#use) · [Settings](#settings)
 
-[![Seven files are dragged out of Files, a tray appears next to the pointer and takes them, and after switching to the browser just one picture is dragged out of it into a message](docs/demo.gif)](docs/demo.mp4)
+[![Seven files are dragged out of Files into a tray that appears next to the pointer, a screenshot is pasted into it, the tray is made wider, and after switching to the browser just the screenshot is dragged into a message](docs/demo.gif)](docs/demo.mp4)
 
 </div>
 
@@ -16,11 +17,11 @@ A lightweight GNOME Shell extension for GNOME 46 on Wayland.
 
 Dragging a file from one full-screen app to another means holding the mouse button while you hunt for the right window. With DropTray you let go halfway: a small tray appears next to the pointer, stays on top while you switch apps, and gives the files back when you are ready.
 
-- **Appears when you need it.** Start dragging a file and the tray is there. Let go anywhere else and it leaves.
-- **Works between apps.** Files, browsers, editors, chat, upload fields: anything that can drag or take a file.
-- **Gives back just what you need.** Collect seven files and drag out only the one you want. The rest stay. A selection, or everything at once, works too.
-- **Takes pictures from web pages.** An image dragged out of a browser is saved as a real file.
-- **Remembers.** Name as many trays as you like. They survive a restart and reopen where you left them.
+- **There when you need it.** Start dragging a file and the tray appears. Let go anywhere else and it leaves.
+- **Takes screenshots.** Copy an image or take a screenshot, click the tray, press <kbd>Ctrl</kbd>+<kbd>V</kbd>. It becomes a real file you can drag anywhere.
+- **Gives back just what you need.** Collect seven files and drag out only the one you want. The rest stay.
+- **Any size.** Drag an edge or a corner. Each tray keeps its size, its place and its files, also after a restart.
+- **Works between apps.** Files, browsers, editors, chat, upload fields: anything that can drag, copy or paste a file.
 - **Costs nothing when idle.** No polling and no repeating timers ([measured](#performance)).
 
 ![A tray holding six files, in the light and the dark theme](docs/tray.png)
@@ -46,23 +47,42 @@ To uninstall, run `gnome-extensions uninstall droptray@dks75`. Your files and tr
 
 ## Use
 
+**Put files in**
+
 | To | Do this |
 |---|---|
-| Put files down | Drag them, and drop them into the tray that appears |
+| Drop files | Start dragging them, and drop them into the tray that appears |
+| Paste a screenshot, an image or copied files | Click the tray, then press <kbd>Ctrl</kbd>+<kbd>V</kbd> |
+| Pick files in a file window | Press **+** on the tray |
 | Choose which tray | While dragging, rest on the top-bar icon and drop onto a name |
+
+With a clipboard manager, choose the picture there first, then paste it into the tray.
+
+**Take files out**
+
+| To | Do this |
+|---|---|
 | Take one file | Drag its picture out of the tray |
-| Take several | Ctrl+click them, then drag any of them |
+| Take several | <kbd>Ctrl</kbd>+click them, then drag any of them |
 | Take everything | Drag the item count, under the tray's name |
+| Copy instead of dragging | Select files and press <kbd>Ctrl</kbd>+<kbd>C</kbd>, then paste in another app |
+
+Files stay in the tray until you remove them. **Removing a file or deleting a tray never deletes the file itself.**
+
+**Look after your trays**
+
+| To | Do this |
+|---|---|
 | Show or hide the last tray | <kbd>Super</kbd>+<kbd>Z</kbd> |
 | Open any tray, or a new one | Click the top-bar icon |
+| Resize a tray | Drag any edge or corner |
+| Move a tray | Drag the strip with its name |
 | Rename a tray | Click its name |
-| Move a tray | Drag its lower edge |
-| Preview a file | Rest the pointer on it |
-| Open, show in Files, remove | Right-click a file, or use the buttons on it |
+| Fold up or delete a tray | Press **⋮** on the tray |
+| See a file larger | Rest the pointer on it |
+| Open a file, or show it in Files | Right-click it |
 
 In a tray, the arrow keys move, <kbd>Enter</kbd> opens, <kbd>Delete</kbd> removes, <kbd>Ctrl</kbd>+<kbd>A</kbd> selects all and <kbd>Esc</kbd> hides the tray.
-
-Files stay in the tray after you drag them out, until you remove them. **Removing a file or deleting a tray never deletes the file itself.**
 
 <table>
 <tr>
@@ -93,9 +113,9 @@ A tray holds references, not copies: if you move or delete a file, its tray mark
 | What | Where |
 |---|---|
 | The list of trays | `~/.local/share/droptray/trays.json` |
-| Pictures from web pages, and files from sandboxed apps | `~/DropTray/<tray name>/` |
+| Pasted images, pictures from web pages, and files from sandboxed apps | `~/DropTray/<tray name>/` |
 
-DropTray goes online only to fetch a picture that you drag in as a web link. It collects nothing.
+DropTray goes online only to fetch a picture that you drag or paste in as a web link. It collects nothing.
 
 ## Performance
 
@@ -105,10 +125,10 @@ Measured in a test shell on Ubuntu 24.04, in % of one CPU core:
 
 | | GNOME Shell | Tray app |
 |---|---|---|
-| Idle for 60 s, extension off | 0.28% | – |
-| Idle for 60 s, extension on | 0.28% | – |
-| Dragging text for 10 s (DropTray ignores it) | 15.7% | – |
-| Dragging files for 10 s | 16.2% | 0.1% |
+| Idle for 60 s, extension off | 0.30% | – |
+| Idle for 60 s, extension on | 0.27% | – |
+| Dragging text for 10 s (DropTray ignores it) | 15.6% | – |
+| Dragging files for 10 s | 17.0% | 0.1% |
 | A tray open, untouched | 0.1% | 0.0% |
 
 Once the delay is over, the tray shows within about 10 ms, or 200 to 400 ms if the app has to start first.
@@ -117,6 +137,7 @@ Once the delay is over, the tray shows within about 10 ms, or 200 to 400 ms if t
 
 - **"Extension does not exist" after installing:** log out and back in first.
 - **No tray appears:** check that "Show the tray" is set to dragging, and that you are dragging a file. Links, text and browser tabs are ignored on purpose.
+- **Ctrl+V does nothing, or pastes elsewhere:** click the tray first. Keys go to the window you clicked last.
 - **Something else:** look at the log with `make logs`, and [open an issue](https://github.com/dhruvkshah75/droptray/issues) with what it says.
 
 ## Development

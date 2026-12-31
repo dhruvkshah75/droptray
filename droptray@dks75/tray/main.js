@@ -10,7 +10,7 @@ import Gtk from 'gi://Gtk?version=4.0';
 import {programInvocationName} from 'system';
 
 import {APP_ID, IFACE, PATH} from '../lib/iface.js';
-import {importDrop} from './importer.js';
+import {importFrom} from './importer.js';
 import {PickerWindow} from './picker.js';
 import {Store, TRAYS_FILE, summary} from './store.js';
 import {TrayWindow} from './trayWindow.js';
@@ -61,12 +61,12 @@ const TrayApp = GObject.registerClass(class TrayApp extends Adw.Application {
         this._impl.emit_signal('TrayUsed', new GLib.Variant('(s)', [id]));
     }
 
-    /** Puts what was dropped into a tray (null: a new one), and says so if it cannot. */
-    async receive(id, drop) {
+    /** Puts what a drop or the clipboard holds into a tray (null: a new one), and says so if it cannot. */
+    async receive(id, source) {
         const tray = this.store.find(id) ?? this.store.create('');
         this._windows.get(tray.id)?.keep();
         this.hold(); // a download may outlast every window
-        const {uris, message} = await importDrop(drop, tray.name);
+        const {uris, message} = await importFrom(source, tray.name);
         this.release();
         if (!this.store.find(tray.id)) // deleted meanwhile
             return;
@@ -102,6 +102,10 @@ const TrayApp = GObject.registerClass(class TrayApp extends Adw.Application {
             window.editName();
         this._unnamed = null;
         this._used(tray.id);
+    }
+
+    GrabTray(id, held) {
+        this._windows.get(id)?.grabbed(held);
     }
 
     HideTray(id) {

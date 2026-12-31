@@ -14,6 +14,7 @@
 | 3 | Many trays: storage, top-bar menu, drag picker, browser images | done (real drags by hand still to do) |
 | 4 | Tray UI | done (real drags by hand still to do) |
 | 5 | Triggers, shortcut, settings, release | done (manual checklist in the real session still to do) |
+| 6 | Resizing, copy and paste, adding files, a new look and icon | done (try by hand: resizing, a real screenshot pasted) |
 
 ## Goal
 A drop tray for files on GNOME 46, Ubuntu 24.04, Wayland. The aim is that it works well on Dhruv's machine; other versions come later. Lightweight and smooth beats every feature.
@@ -61,6 +62,7 @@ tests/   *.test.js  dragsource.js  droptarget.js  drive.js  cpu.sh  shell.sh  re
 |---|---|---|
 | `ShowTray(id, x, y)` | `sii` | `-1,-1` means "extension decides"; an empty id means the first tray, made if there is none |
 | `OfferTray(id)` | `s` | shows a tray folded up for the drag in progress |
+| `GrabTray(id, held)` | `sb` | the user took hold of the window to move or resize it, or let go |
 | `HideTray(id)` | `s` | |
 | `ListTrays()` | → `a(sssu)` | id, name, colour, item count |
 | `NewTray(name)` | `s` → `s` | returns id; empty name means "Tray N" |
@@ -77,7 +79,7 @@ tests/   *.test.js  dragsource.js  droptarget.js  drive.js  cpu.sh  shell.sh  re
 3. If the tray gets focus before step 2, or at any time during a drag, give it back to the last window focused outside the tray.
 
 **Storage**: `~/.local/share/droptray/trays.json`
-`{version: 1, trays: [{id, name, colour, expanded, items: [{uri, added}]}]}`
+`{version: 1, trays: [{id, name, colour, expanded, size?, items: [{uri, added}]}]}`; `size` is `[width, height]` once the user has resized the tray
 - Written only by the tray app, asynchronously and atomically. If it cannot be parsed, rename it to `trays.json.broken-<time>` and start empty; never overwrite it.
 - The extension reads it once in `enable()` (async) so the menu opens instantly without starting the app, then follows `TraysChanged`.
 
@@ -232,6 +234,15 @@ tests/   *.test.js  dragsource.js  droptarget.js  drive.js  cpu.sh  shell.sh  re
 6. Log out and in: trays, items and positions are back.
 7. Lock and unlock: nothing breaks.
 
+## Checkpoint 6: Resizing, copy and paste, adding files, a new look and icon
+**Outcome** (asked for by Dhruv on 2026-12-31): a tray can be made any size, takes a screenshot straight from the clipboard, is simpler, and looks like a real object.
+
+- **Size:** drag any edge or corner; the files flow into more columns. A tray is as large as its files need (300 px wide) until it is resized, and keeps its own size from then on. Folded up it is always 220 px wide.
+- **Clipboard:** Ctrl+V takes files, or an image, saved as `Pasted <date> <time>.png` in `~/DropTray/<tray>/`. Ctrl+C copies the selected files.
+- **Lip:** `+` opens a file window, "more" has paste, fold up, new tray and delete, `×` hides. A file has one button, remove; open, show in Files and copy are in its right-click menu. Type badges and sizes are gone; the tooltip has the size.
+- **Look:** a moulded rim lit from the top, a well lined with felt (`tray/felt.png`, a 128 px tile), photos as prints with a white border. Still no colours of its own except the desktop's accent for selection and drops.
+- **Icon:** sheets in a tray with a thumb scoop. `icons/droptray-symbolic.svg` for the top bar, `docs/icon.svg` in colour.
+
 ## Later, not now
 GNOME 47–50 (49 replaces `Meta.WaylandClient.spawnv` with `new_subprocess`, and moves `hide_from_window_list` to `Meta.Window`), publishing to extensions.gnome.org, plain text, removing items after dragging out, live watching for moved files.
 
@@ -304,3 +315,13 @@ GNOME 47–50 (49 replaces `Meta.WaylandClient.spawnv` with `new_subprocess`, an
 - A tray offered during a drag unfolds once something is dropped into it. Before, it stayed folded, where only the count could be dragged: that made taking everything the default. A tray that was folded up by hand stays folded. CPU, old and new version side by side, two runs: dragging files 16.2 and 16.3% / 15.6 and 16.7%, tray app 0.1% in all; idle off 0.28% / on 0.28%.
 - Not tested: a second monitor and full-screen apps (headless has one monitor), the shake by hand.
 - The recording in `docs/` was made in a headless shell with real Files and Chrome: one screenshot per pointer step, played at 20 fps, so its speed is not a measurement.
+
+**Checkpoint 6**
+- Which size is the user's cannot be told inside the app: the desktop sometimes repeats an old size after ours (with the focus, for example). The extension sees `grab-op-begin` and `grab-op-end` and calls `GrabTray`; any other unexpected size is corrected, at most 5 times.
+- A window that can be resized is tiled to half the screen when it is moved to an edge (GNOME's `edge-tiling`; Ubuntu's tiling assistant turns that off, and skips windows that are not in the window list). So the tray is `resizable: false` while the pointer is on its lip. New limits only reach the desktop with the next drawn frame, which is why the grip on the lip brightens under the pointer: do not remove that without a replacement.
+- `Gtk.GridView` makes cells for `max_columns` × about 30 rows, whatever fits. With `max_columns: 24` opening 200 images took 355 ms; it now follows the width.
+- `window.get_focus()` can return one of the grid's own children, with the crash risk from checkpoint 4. Focus left on a widget in a hidden page swallows all keys, so it is cleared when the page changes.
+- A `Gtk.FileDialog` goes through the desktop portal here; the files come back with their real paths.
+- Idle CPU (nested, 60 s): off 0.30% / on 0.27%. Dragging for 10 s: text 15.6%, files 17.0%, tray app 0.1%; side by side with the version before, files were 16.0% against 15.3%, within the usual spread. Open tray at rest: shell 0.1%, app 0.0%. From the end of the delay to a visible tray: cold 401, 231, 260 ms, warm 8-9 ms. 200 images: opening pause 127 ms, scrolling 16 ms, 248 MB.
+- `make drive` has two more parts: `size` and `clipboard`.
+- Ctrl+V needs the tray to have the focus: click it, or open it with the shortcut. After a drop the focus stays with the other app, on purpose.

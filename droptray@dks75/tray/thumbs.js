@@ -18,11 +18,6 @@ const ATTRIBUTES = 'standard::type,standard::size,standard::content-type,standar
     'thumbnail::path,thumbnail::is-valid';
 const PRIORITY = GLib.PRIORITY_DEFAULT_IDLE; // drawing and scrolling go first
 
-/** The type to print next to a file: its extension, if that is short enough to be one. */
-export function badge(name) {
-    return /.\.([^.\s]{1,4})$/.exec(name)?.[1].toUpperCase() ?? '';
-}
-
 /** "6 items · 14.2 MB". Folders and missing files have no size. */
 export function summarise(files) {
     const bytes = files.reduce((sum, f) => sum + f.size, 0);

@@ -1,4 +1,4 @@
-// How one file looks in a tray: its picture, name, type and size.
+// How one file looks in a tray: its picture and name.
 
 import Gdk from 'gi://Gdk?version=4.0';
 import Gio from 'gi://Gio';
@@ -9,7 +9,7 @@ import Gsk from 'gi://Gsk?version=4.0';
 import Gtk from 'gi://Gtk?version=4.0';
 import Pango from 'gi://Pango';
 
-import {PREVIEW, THUMB, badge} from './thumbs.js';
+import {PREVIEW, THUMB} from './thumbs.js';
 
 const ICON = 0.7; // an icon fills its square, a photo rarely does: this evens them out
 
@@ -69,21 +69,26 @@ function fit(texture, size) {
     return snapshot.to_paintable(new Graphene.Size({width: w, height: h}));
 }
 
+/** What to hand to another app for these files; null if there are none. Those that are missing stay behind. */
+export function fileContent(files) {
+    const list = files.filter(f => !f.missing).map(f => f.file);
+    // Pass the list itself: GObject.Value.set_boxed() silently stores null in GJS 1.80.
+    return list.length > 0 ? Gdk.ContentProvider.new_for_value(Gdk.FileList.new_from_array(list)) : null;
+}
+
 /**
  * Lets a widget be dragged as files.
  * @param {TrayWindow} tray
- * @param {() => TrayFile[]} files what to drag; those that are missing stay behind
+ * @param {() => TrayFile[]} files what to drag
  * @param {() => ?Gdk.Paintable} icon
  */
 export function dragSource(tray, files, icon) {
     const source = new Gtk.DragSource({actions: Gdk.DragAction.COPY});
     source.connect('prepare', () => {
-        const list = files().filter(f => !f.missing).map(f => f.file);
-        if (list.length === 0)
-            return null;
-        source.set_icon(icon(), 0, 0);
-        // Pass the list itself: GObject.Value.set_boxed() silently stores null in GJS 1.80.
-        return Gdk.ContentProvider.new_for_value(Gdk.FileList.new_from_array(list));
+        const content = fileContent(files());
+        if (content)
+            source.set_icon(icon(), 0, 0);
+        return content;
     });
     source.connect('drag-begin', () => (tray.dragging = true));
     source.connect('drag-end', () => (tray.dragging = false));
@@ -97,26 +102,20 @@ export const FileCell = GObject.registerClass(class FileCell extends Gtk.Box {
         this.file = null;
         this._tray = tray;
         this._thumb = new Thumb(THUMB, Gtk.Align.END);
-        this._overlay = new Gtk.Overlay({child: this._thumb, halign: Gtk.Align.CENTER});
+        this._overlay = new Gtk.Overlay({child: this._thumb});
         this._name = new Gtk.Label({
             css_classes: ['name'], wrap: true, wrap_mode: Pango.WrapMode.WORD_CHAR, lines: 2,
             ellipsize: Pango.EllipsizeMode.END, justify: Gtk.Justification.CENTER, valign: Gtk.Align.START,
             yalign: 0, width_chars: 1, max_width_chars: 1, hexpand: true, halign: Gtk.Align.FILL,
         });
-        this._badge = new Gtk.Label({css_classes: ['badge']});
-        this._size = new Gtk.Label();
-        const meta = new Gtk.Box({css_classes: ['meta'], spacing: 4, halign: Gtk.Align.CENTER});
-        meta.append(this._badge);
-        meta.append(this._size);
         this.append(this._overlay);
         this.append(this._name);
-        this.append(meta);
 
         this.add_controller(dragSource(tray, () => tray.group(this.file), () => this._thumb.dragIcon));
         const motion = new Gtk.EventControllerMotion();
         motion.connect('enter', () => {
-            if (!this._buttons)
-                this._addButtons();
+            if (!this._remove)
+                this._addRemove();
             if (this.file)
                 tray.hover(this.file);
         });
@@ -142,40 +141,28 @@ export const FileCell = GObject.registerClass(class FileCell extends Gtk.Box {
         this._draw();
     }
 
-    /** Made when first needed; the style shows them under the pointer. */
-    _addButtons() {
-        this._buttons = new Gtk.Box({css_classes: ['actions'], halign: Gtk.Align.CENTER, valign: Gtk.Align.START});
-        const icon = names => Gio.ThemedIcon.new_from_names(names);
-        this._open = button(icon(['external-link-symbolic', 'document-open-symbolic']), 'Open', null, () => this._tray.openItem(this.file));
-        this._reveal = button(icon(['folder-symbolic']), 'Show in Files', null, () => this._tray.reveal(this.file));
-        this._buttons.append(this._open);
-        this._buttons.append(this._reveal);
-        this._buttons.append(button(icon(['list-remove-symbolic']), 'Remove from tray', null, () => this._tray.remove([this.file])));
-        this._overlay.add_overlay(this._buttons);
-        this._draw();
+    /** Made when first needed; the style shows it under the pointer. */
+    _addRemove() {
+        this._remove = button('window-close-symbolic', 'Remove from tray', null, () => this._tray.remove([this.file]));
+        this._remove.set({css_classes: ['remove'], halign: Gtk.Align.END, valign: Gtk.Align.START});
+        this._overlay.add_overlay(this._remove);
     }
 
     _draw() {
         if (!this.file)
             return;
-        const {name, missing, size} = this.file;
-        this._name.label = name;
+        const {name, missing} = this.file;
+        this._name.label = missing ? `${name} (missing)` : name;
         this._name[missing ? 'add_css_class' : 'remove_css_class']('missing');
-        this._badge.label = missing ? 'Missing' : badge(name);
-        this._badge.visible = this._badge.label !== '';
-        this._size.label = size > 0 ? GLib.format_size(size) : '';
-        this._size.visible = size > 0;
-        if (this._buttons)
-            this._open.visible = this._reveal.visible = !missing; // it can only be removed
     }
 
-    /** After a rest on the file: a larger picture, or else its whole name. */
+    /** After a rest on the file: a larger picture, or else its whole name and its size. */
     _tooltip(tooltip) {
         const {file} = this;
         if (!file)
             return false;
         if (!file.texture) {
-            tooltip.set_text(file.name);
+            tooltip.set_text(file.size > 0 ? `${file.name}\n${GLib.format_size(file.size)}` : file.name);
             return true;
         }
         if (!this._large) {

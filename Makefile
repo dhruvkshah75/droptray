@@ -45,7 +45,7 @@ drags: schemas
 
 # Scripted drags, each part in a headless shell of its own, side by side. Run one
 # part alone with e.g. `make drive-tray` (do that to compare its timings).
-DRIVES := drive-drags drive-tray drive-triggers drive-prefs drive-idle drive-trays drive-imports drive-looks drive-many
+DRIVES := drive-drags drive-tray drive-triggers drive-prefs drive-idle drive-trays drive-imports drive-looks drive-size drive-clipboard drive-many
 drive: schemas
 	@$(MAKE) --no-print-directory -k -j4 -Otarget $(DRIVES)
 $(DRIVES): drive-%: schemas

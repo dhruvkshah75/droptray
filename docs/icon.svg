@@ -1,1 +1,27 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 16 16"><path fill="#5E6570" d="M1 8h2v4h10V8h2v5a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2z"/><path fill="#8C939D" d="M6 1h3l2 2v7H5V2a1 1 0 0 1 1-1z"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="light" gradientUnits="userSpaceOnUse" x1="0" y1="72" x2="0" y2="90"><stop offset="0" stop-color="#fff" stop-opacity=".5"/><stop offset="1" stop-color="#fff" stop-opacity="0.1"/></linearGradient>
+    <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b5f6b"/><stop offset="1" stop-color="#0f3f49"/></linearGradient>
+    <linearGradient id="front" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3bb3b0"/><stop offset="1" stop-color="#1f8a90"/></linearGradient>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd27a"/><stop offset="1" stop-color="#ff8f5a"/></linearGradient>
+    <clipPath id="tray"><path d="M8 76a4 4 0 0 1 4-4h28c5 0 6 3 8 7s4 7 9 7h14c5 0 7-3 9-7s3-7 8-7h28a4 4 0 0 1 4 4v30a12 12 0 0 1-12 12H20a12 12 0 0 1-12-12z"/></clipPath>
+    <clipPath id="photo"><rect x="-22" y="-26" width="44" height="40" rx="2"/></clipPath>
+  </defs>
+  <!-- the inside of the tray, seen over its front -->
+  <path d="M22 54h84a8 8 0 0 1 7.800 6.2L120 88H8l6.2-27.8A8 8 0 0 1 22 54z" fill="url(#wall)"/>
+  <!-- a sheet of paper -->
+  <g transform="translate(83 50) rotate(9)">
+    <path d="M-23-34h33l13 13v66h-58l12-20z" fill="#f4f6f8" stroke="#0f3f49" stroke-opacity=".16"/><path d="M10-34l13 13H12a2 2 0 0 1-2-2z" fill="#c3ccd4"/>
+    <path d="M-14-12h27M-14-3h27M-14 6h27M-14 15h27" stroke="#b4bfc9" stroke-width="3.5" stroke-linecap="round"/>
+  </g>
+  <!-- a photo -->
+  <g transform="translate(48 48) rotate(-9)">
+    <rect x="-27" y="-31" width="54" height="66" rx="3.5" fill="#fff" stroke="#0f3f49" stroke-opacity=".22"/>
+    <g clip-path="url(#photo)"><rect x="-22" y="-26" width="44" height="40" fill="url(#sky)"/><circle cx="9" cy="-13" r="6" fill="#fff3cf"/>
+      <path d="M-24 16l17-23 11 14 6-7 16 18z" fill="#7b4b94"/><path d="M-24 16l14-9 34 9z" fill="#5a3676"/></g>
+  </g>
+  <!-- the front of the tray, with a scoop for the thumb -->
+  <path d="M8 76a4 4 0 0 1 4-4h28c5 0 6 3 8 7s4 7 9 7h14c5 0 7-3 9-7s3-7 8-7h28a4 4 0 0 1 4 4v30a12 12 0 0 1-12 12H20a12 12 0 0 1-12-12z" fill="url(#front)"/>
+  <path d="M8 90V76a4 4 0 0 1 4-4h28c5 0 6 3 8 7s4 7 9 7h14c5 0 7-3 9-7s3-7 8-7h28a4 4 0 0 1 4 4v14" fill="none" stroke="url(#light)" stroke-width="3" clip-path="url(#tray)"/>
+  <path d="M8 102v4a12 12 0 0 0 12 12h88a12 12 0 0 0 12-12v-4a12 12 0 0 1-12 12H20A12 12 0 0 1 8 102z" fill="#0f3f49" fill-opacity=".45"/>
+</svg>

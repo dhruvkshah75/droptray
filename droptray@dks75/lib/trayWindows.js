@@ -29,6 +29,8 @@ export class TrayWindows {
         this._ids = [
             global.display.connect('window-created', guard('tray window', (_display, win) => this._created(win))),
             global.display.connect('notify::focus-window', guard('tray focus', () => this._focusChanged())),
+            global.display.connect('grab-op-begin', guard('tray grab', (_display, win) => this._grabbed(win, true))),
+            global.display.connect('grab-op-end', guard('tray grab', (_display, win) => this._grabbed(win, false))),
         ];
     }
 
@@ -82,8 +84,16 @@ export class TrayWindows {
             {...Object.fromEntries(all), [id]: [Math.max(0, x), Math.max(0, y)]})); // below 0 means "none"
     }
 
+    /** Tells the app which sizes are the user's: it cannot be certain by itself. */
+    _grabbed(win, held) {
+        if (this._shown.has(win))
+            this._process.call('GrabTray', [win.title.split(':')[2], held]);
+    }
+
     /** A tray that unfolds near an edge would grow off the screen. */
     _keepOnScreen(win) {
+        if (global.display.is_grabbed()) // the user is moving or resizing it
+            return;
         const {x, y, width, height} = win.get_frame_rect();
         const [toX, toY] = keepInside([x, y], [width, height], win.get_work_area_current_monitor());
         if (toX !== x || toY !== y)

@@ -10,6 +10,8 @@ export const IFACE = `
     <method name="ShowTray"><arg type="s" direction="in"/><arg type="i" direction="in"/><arg type="i" direction="in"/></method>
     <!-- shows a tray folded up for the drag in progress; EndDrag hides it again if nothing was dropped into it -->
     <method name="OfferTray"><arg type="s" direction="in"/></method>
+    <!-- the user takes hold of the window to move or resize it (true), or lets go (false) -->
+    <method name="GrabTray"><arg type="s" direction="in"/><arg type="b" direction="in"/></method>
     <method name="HideTray"><arg type="s" direction="in"/></method>
     <!-- id, name, colour, item count -->
     <method name="ListTrays"><arg type="a(sssu)" direction="out"/></method>

@@ -24,6 +24,7 @@ export function parse(bytes) {
     const data = JSON.parse(new TextDecoder().decode(bytes));
     const valid = data?.version === 1 && Array.isArray(data.trays) && data.trays.every(t =>
         typeof t?.id === 'string' && typeof t.name === 'string' && COLOUR_NAMES.includes(t.colour) &&
+        (t.size === undefined || t.size?.length === 2 && t.size.every(Number.isInteger)) &&
         Array.isArray(t.items) && t.items.every(i => typeof i?.uri === 'string'));
     if (!valid)
         throw new Error('not a version 1 list of trays');
@@ -101,6 +102,12 @@ export class Store {
     /** Unfolds a tray, or folds it up. */
     expand(id, expanded) {
         this.find(id).expanded = expanded;
+        this._save();
+    }
+
+    /** Remembers the size the user gave a tray; until then it is as large as its files need. */
+    resize(id, width, height) {
+        this.find(id).size = [width, height];
         this._save();
     }
 

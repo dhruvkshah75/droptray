@@ -1,5 +1,5 @@
 // Scripted drags, run by `make drive` inside headless shells, one per part:
-//   gjs -m tests/drive.js drags|tray|triggers|prefs|idle|trays|restored|imports|looks|many|cpu
+//   gjs -m tests/drive.js drags|tray|triggers|prefs|idle|trays|restored|imports|looks|size|clipboard|many|cpu
 import GdkPixbuf from 'gi://GdkPixbuf';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -128,8 +128,8 @@ function changedOutside(a, b, [fx, fy, fw, fh]) {
     return changed;
 }
 
-/** The middle of the picture of the i-th file of an unfolded tray. */
-const cell = ({frame: [x, y]}, i) => [x + 58 + 92 * (i % 3), y + 60 + 154 * Math.floor(i / 3)];
+/** The middle of the picture of the i-th file of an unfolded tray that was not resized. */
+const cell = ({frame: [x, y]}, i) => [x + 60 + 90 * (i % 3), y + 60 + 124 * Math.floor(i / 3)];
 
 /** Drags files until the tray shows. Returns its window and the time that took, still mid-drag. */
 async function dragUntilTray(from, to, name) {
@@ -174,7 +174,7 @@ async function letGo(name) {
     check(`${name}: focus stays with the source after the drag`, !taken && (await find('dragsource:')).focused);
 }
 
-/** Opens droptarget.js. `take(from)` drags from there onto it and returns the paths that arrive. */
+/** Opens droptarget.js. `take(from)` drags from there onto it, `paste()` pastes; both return the paths that arrive. */
 async function openTarget() {
     const app = Gio.Subprocess.new(['gjs', '-m', 'tests/droptarget.js'], Gio.SubprocessFlags.STDOUT_PIPE);
     const out = new Gio.DataInputStream({base_stream: app.get_stdout_pipe()});
@@ -185,6 +185,14 @@ async function openTarget() {
     const take = async from => {
         await pointer([['move', ...from], ['wait', 50, 0], ['press', 0, 0], ...line(from, to), ['wait', 100, 0]]);
         await pointer([['release', 0, 0], ['wait', 200, 0]]);
+        return next();
+    };
+    const paste = async () => {
+        await click(to);
+        await press(CTRL, 'v');
+        return next();
+    };
+    const next = () => {
         return new Promise((resolve, reject) => {
             const timeout = new Gio.Cancellable();
             const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 3000, () => (timeout.cancel(), GLib.SOURCE_REMOVE));
@@ -198,7 +206,7 @@ async function openTarget() {
             });
         });
     };
-    return {take, close: () => app.force_exit()};
+    return {take, paste, close: () => app.force_exit()};
 }
 
 async function trayTests(files) {
@@ -469,7 +477,7 @@ const pickerRow = ({frame: [x, y, w, h]}, row, rows) => [x + Math.round(w / 2), 
 const release = [['wait', 100, 0], ['release', 0, 0], ['wait', 300, 0]];
 
 /** Clicks "Delete tray" on the open tray. */
-const deleteTray = async () => click(control(await find('droptray:tray:'), 1));
+const deleteTray = async () => pick(await find('droptray:tray:'), 3);
 
 async function traysTests(files) {
     check('the menu starts with no trays and no app', (await menuTrays()).length === 0 && !trayRunning());
@@ -653,8 +661,14 @@ async function idleTests(files) {
 const CTRL = 0xffe3;
 const [LIP, NAME, COUNT] = [[150, 38], [36, 37], [36, 18]]; // from the bottom left of a tray
 const at = ({frame: [x, y, , h]}, [dx, dy]) => [x + dx, y + h - dy];
-/** The buttons on the lip, counted from the right: 0 hide, 1 delete, 2 fold, 3 new tray. */
+/** The buttons on the lip, counted from the right: 0 hide, 1 more, 2 add files. */
 const control = ({frame: [x, y, w, h]}, i) => [x + w - 24 - 28 * i, y + h - 28];
+/** Picks from the menu behind "more": 0 paste, 1 fold up, 2 new tray, 3 delete tray. */
+const pick = async (win, i) => {
+    await click(control(win, 1));
+    await pointer([...Array.from({length: i}, () => ['key', 0xff54, 0]), ['wait', 100, 0], ['key', 0xff0d, 0], ['wait', 400, 0]]);
+};
+const press = (mod, key) => pointer([['down', mod, 0], ['key', key.charCodeAt(0), 0], ['up', mod, 0], ['wait', 300, 0]]);
 const ticks = pid => {
     const [, stat] = GLib.file_get_contents(`/proc/${pid}/stat`);
     const f = new TextDecoder().decode(stat).split(') ')[1].split(' ');
@@ -748,10 +762,10 @@ async function looksTests() {
         check('dragging one outside the selection gives just that', `${other}` === others[0], `${other}`);
         const everything = await target.take(at({frame}, COUNT));
         check('dragging the count gives everything', `${everything}` === `${all}`, `${everything}`);
-        // The buttons lie over the upper part of the picture: they must not get in the way of a drag.
+        // The button lies in the corner: it must not get in the way of a drag.
         const middle = cell({frame}, 0);
-        const viaButton = await target.take([middle[0], middle[1] - 26]).catch(e => [`${e}`]);
-        check('a drag may start on the buttons of a file', viaButton.includes(images[0]), `${viaButton}`);
+        const viaButton = await target.take([middle[0] + 30, middle[1] - 30]).catch(e => [`${e}`]);
+        check('a drag may start on the button of a file', viaButton.includes(images[0]), `${viaButton}`);
 
         await pointer([...line([1390, 890], cell({frame}, 0)), ['wait', 1200, 0]]);
         await shotTo('look-preview');
@@ -797,7 +811,7 @@ async function looksTests() {
         // Folded, with everything still selected.
         await click(cell(moved, 0));
         await pointer([['down', CTRL, 0], ['key', 97, 0], ['up', CTRL, 0], ['wait', 200, 0]]);
-        await click(control(await shown(), 2));
+        await pick(await shown(), 1);
         await pointer([['move', 1390, 890], ['wait', 400, 0]]);
         await shotTo('look-folded');
         const folded = await shown();
@@ -818,8 +832,8 @@ async function looksTests() {
         await sleep(5000);
         check('a visible tray at rest uses no CPU', ticks(trayPid()) === start, `${ticks(trayPid()) - start} ticks in 5 s`);
 
-        await click(control(await shown(), 2));
-        await click(control(await shown(), 3));
+        await pick(await shown(), 1);
+        await pick(await shown(), 2);
         await until('the new tray', async () => (await windows()).filter(w => w.title?.startsWith('droptray:')).length === 2);
         await sleep(400);
         await type('Second\n');
@@ -827,7 +841,7 @@ async function looksTests() {
 
         const second = () => find(`droptray:tray:${second.id}:`);
         [, [second.id]] = await list();
-        await click(control(await second(), 2));
+        await pick(await second(), 1);
         await withSource('files', [images[0]], async from => {
             await pointer([['press', 0, 0], ...line(from, centre(await second())), ...release]);
         });
@@ -842,6 +856,124 @@ async function looksTests() {
         target.close();
         GLib.spawn_command_line_sync(`rm -r ${dir}`);
     }
+}
+
+/** Resizing by hand, and what must not resize a tray. */
+async function sizeTests(files) {
+    const id = await trayWith('Photos', files, 300, 150);
+    const shown = () => find(`droptray:tray:${id}:`);
+    const size = async () => (await shown()).frame.slice(2);
+    const resize = async (dx, dy) => {
+        const {frame: [x, y, w, h]} = await shown();
+        const corner = [x + w + 2, y + h + 2];
+        await pointer([['move', ...corner], ['wait', 200, 0], ['press', 0, 0], ...line(corner, [corner[0] + dx, corner[1] + dy]), ...release]);
+        await sleep(500);
+    };
+    const reopen = async () => {
+        await hideTray();
+        await tray.ShowTrayAsync(id, 300, 150);
+        await until('the tray', shown);
+        await sleep(300);
+    };
+    const [width, height] = await size();
+    check('a tray with one row of files has no room to spare', height < 240, `${height}`);
+    await click(cell(await shown(), 0));
+    await click(at(await shown(), LIP));
+    await reopen();
+    check('nothing else counts as resizing', `${await size()}` === `${[width, height]}`, `${await size()}`);
+    await resize(200, 150);
+    const large = `${[width + 200, height + 150]}`;
+    check('dragging a corner resizes the tray', `${await size()}` === large, `${await size()}`);
+    await shotTo('resized');
+    await pick(await shown(), 1);
+    check('folded up it is small all the same', (await size())[0] === 220, `${await size()}`);
+    await pick(await shown(), 1);
+    check('and unfolds to the size it had', `${await size()}` === large, `${await size()}`);
+    await reopen();
+    check('it opens with that size again', `${await size()}` === large, `${await size()}`);
+    for (const side of ['left', 'top']) {
+        const grip = at(await shown(), LIP);
+        await pointer([['move', ...grip], ['wait', 100, 0], ['press', 0, 0], ...line(grip, side === 'left' ? [0, 500] : [700, 10], 30), ['wait', 100, 0], ...release]);
+        await sleep(300);
+        check(`moved to the ${side} edge it does not fill the screen`, `${await size()}` === large, `${(await shown()).frame}`);
+        await reopen();
+    }
+    await resize(-400, -330);
+    const [least, low] = await size();
+    check('it cannot be made too small to use', least >= 200 && least < 230 && low >= 180 && low < 220, `${await size()}`);
+    await killTray();
+    await click((await menu()).at);
+    await click((await menu()).items[0].at);
+    await until('the tray', shown);
+    await sleep(300);
+    check('the size outlives the app', `${await size()}` === `${[least, low]}`, `${await size()}`);
+}
+
+/** Ctrl+V, Ctrl+C and the file window. */
+async function clipboardTests(files) {
+    const id = await trayWith('Photos', [], 700, 150);
+    const shown = () => find(`droptray:tray:${id}:`);
+    const paste = async () => {
+        await click(at(await shown(), LIP));
+        await press(CTRL, 'v');
+        await sleep(500);
+    };
+    await paste();
+    check('with nothing to paste, nothing happens', await trayCount() === 0);
+    for (const [kind, paths, wanted] of [['text', [], 0], ['image', [], 1], ['files', files, 1 + files.length], ['files', files, 1 + files.length]]) {
+        await withSource(kind, paths, async () => {
+            await press(CTRL, 'c');
+            await paste();
+        });
+        check(`after pasting ${kind} the tray holds ${wanted}`, await trayCount() === wanted, `${await trayCount()}`);
+        if (kind === 'text')
+            await shotTo('paste-refused');
+    }
+    check('a pasted image is named after the time', savedNames().length === 1 && /^Pasted \d{4}-\d\d-\d\d \d\d-\d\d-\d\d\.png$/.test(savedNames()[0]), `${savedNames()}`);
+    await shotTo('pasted');
+    const tall = (await shown()).frame[3];
+    check('the tray grew to show them, in two rows', tall > 300 && tall < 360, `${tall}`);
+
+    const target = await openTarget();
+    await click(cell(await shown(), 1));
+    await press(CTRL, 'c');
+    const one = await target.paste();
+    check('Ctrl+C copies the selected file', `${one}` === files[0], `${one}`);
+    await click(cell(await shown(), 1));
+    await press(CTRL, 'a');
+    await press(CTRL, 'c');
+    const all = await target.paste();
+    check('or all that are selected', all.length === 1 + files.length, `${all}`);
+    target.close();
+
+    const [other] = await tray.NewTrayAsync('Other');
+    await tray.ShowTrayAsync(other, 200, 450);
+    await until('the other tray', () => find(`droptray:tray:${other}:`));
+    await sleep(500);
+    await type('\n');
+    await press(CTRL, 'v');
+    await sleep(300);
+    check('and they can be pasted into another tray', (await counts())[1] === 1 + files.length, `${await counts()}`);
+    await tray.HideTrayAsync(other);
+    await sleep(300);
+
+    await click(cell(await shown(), 0));
+    await press(CTRL, 'a');
+    await pointer([['key', 0xffff, 0], ['wait', 500, 0]]);
+    await press(CTRL, 'v');
+    await sleep(300);
+    check('and back into the tray, once it is empty', await trayCount() === 1 + files.length, `${await trayCount()}`);
+
+    await click(control(await shown(), 2));
+    await until('the file window', async () => (await find('Add files to'))?.focused);
+    await sleep(500);
+    await shotTo('add-files');
+    await type(GLib.build_filenamev([GLib.get_current_dir(), 'README.md']));
+    await sleep(500);
+    await type('\n');
+    await until('the file window to close', async () => !await find('Add files to'));
+    await sleep(300);
+    check('the plus button adds a file from a file window', await trayCount() === 2 + files.length, `${await trayCount()}`);
 }
 
 /** 200 images: opening and scrolling must never keep the app busy for long. */
@@ -905,7 +1037,7 @@ async function main() {
 
     const files = ['CLAUDE.md', 'Makefile', 'docs/PLAN.md'].map(f => GLib.build_filenamev([GLib.get_current_dir(), f]));
     await {drags: dragTests, tray: trayTests, triggers: triggerTests, prefs: prefsTests, cpu: cpuTests, idle: idleTests, trays: traysTests, imports: importTests, restored: restoredTests,
-        looks: looksTests, many: manyTests}[programArgs[0]](files);
+        looks: looksTests, many: manyTests, size: sizeTests, clipboard: clipboardTests}[programArgs[0]](files);
 }
 
 async function dragTests(files) {

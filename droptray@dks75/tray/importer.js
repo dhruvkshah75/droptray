@@ -1,5 +1,5 @@
-// Decides what a drop contains and turns it into files: local files are kept as
-// references, images from a browser are saved under ~/DropTray/<tray name>/.
+// Decides what a drop or the clipboard contains and turns it into files: local files are
+// kept as references, image data is saved under ~/DropTray/<tray name>/.
 
 import Gdk from 'gi://Gdk?version=4.0';
 import Gio from 'gi://Gio';
@@ -10,6 +10,8 @@ import {cleanName, numbered} from './store.js';
 
 Gio._promisify(Gdk.Drop.prototype, 'read_async', 'read_finish');
 Gio._promisify(Gdk.Drop.prototype, 'read_value_async', 'read_value_finish');
+Gio._promisify(Gdk.Clipboard.prototype, 'read_async', 'read_finish');
+Gio._promisify(Gdk.Clipboard.prototype, 'read_value_async', 'read_value_finish');
 Gio._promisify(Gio.File.prototype, 'query_info_async', 'query_info_finish');
 Gio._promisify(Gio.File.prototype, 'read_async', 'read_finish');
 Gio._promisify(Gio.File.prototype, 'create_async', 'create_finish');
@@ -25,47 +27,54 @@ const CHUNK = 64 * 1024;
 const TEMPORARY = /^\/(run\/user\/|tmp\/dnd_file)/;
 const PRIORITY = GLib.PRIORITY_DEFAULT;
 
-/** Links are taken too: only fetching one shows whether it is an image. */
-export function accepts(drop) {
-    const types = drop.get_formats().get_mime_types();
+/**
+ * Links are taken too: only fetching one shows whether it is an image.
+ * @param {Gdk.Drop|Gdk.Clipboard} source
+ */
+export function accepts(source) {
+    const types = source.get_formats().get_mime_types();
     return isFileDrag(types) || types.includes('text/x-moz-url') || types.includes('text/uri-list');
 }
 
 /**
- * Reads a drop, and finishes it.
- * @param {Gdk.Drop} drop
+ * Reads a drop, and finishes it, or the clipboard.
+ * @param {Gdk.Drop|Gdk.Clipboard} source
  * @param {string} trayName names the folder for saved files
  * @returns {Promise<{uris: string[], message: ?string}>} the files, and what to tell the user if something was refused
  */
-export async function importDrop(drop, trayName) {
+export async function importFrom(source, trayName) {
     const folder = GLib.build_filenamev([HOME, cleanName(trayName, 'Tray')]);
+    const isDrop = source instanceof Gdk.Drop;
     try {
         let url;
         try {
-            const formats = drop.get_formats();
+            const formats = source.get_formats();
             const types = formats.get_mime_types();
-            const files = await localFiles(drop, formats);
+            const files = await localFiles(source, formats);
             if (files.length > 0)
                 return await keepFiles(files, folder);
-            const image = await offeredImage(drop, types, folder);
+            // A screenshot has no name of its own.
+            const unnamed = isDrop ? 'image' : GLib.DateTime.new_now_local().format('Pasted %Y-%m-%d %H-%M-%S');
+            const image = await offeredImage(source, types, folder, unnamed);
             if (image)
                 return {uris: [image], message: null};
-            url = await offeredUrl(drop, types);
+            url = await offeredUrl(source, types);
         } finally {
-            drop.finish(Gdk.DragAction.COPY); // before a download, so the source need not wait for it
+            if (isDrop)
+                source.finish(Gdk.DragAction.COPY); // before a download, so the source need not wait for it
         }
         return {uris: [await fetchImage(url, folder)], message: null};
     } catch (e) {
-        if (!(e instanceof Refused || e instanceof GLib.Error)) // a bug, not a problem with the drop
+        if (!(e instanceof Refused || e instanceof GLib.Error)) // a bug, not a problem with what was offered
             logError(e, 'reading a drop');
         return {uris: [], message: e.message};
     }
 }
 
-async function localFiles(drop, formats) {
+async function localFiles(source, formats) {
     if (!['text/uri-list', 'application/vnd.portal.filetransfer', 'application/vnd.portal.files'].some(t => formats.contain_mime_type(t)))
         return [];
-    const list = await drop.read_value_async(Gdk.FileList.$gtype, PRIORITY, null).catch(() => null);
+    const list = await source.read_value_async(Gdk.FileList.$gtype, PRIORITY, null).catch(() => null);
     const files = [];
     for (const file of list?.get_files() ?? []) {
         // Snap Firefox names a copy of the image in its private /tmp, which is not there for us.
@@ -95,8 +104,8 @@ async function keepFiles(files, folder) {
     return {uris, message};
 }
 
-/** Saves the image data in a drop. Null if there is none, or it is not really an image. */
-async function offeredImage(drop, types, folder) {
+/** Saves the image data on offer. Null if there is none, or it is not really an image. */
+async function offeredImage(source, types, folder, unnamed) {
     // Chrome offers the original file under its name. Firefox re-encodes the
     // image into every type it lists, so take the lossless one.
     const type = types.find(t => t.startsWith('application/octet-stream;name=')) ??
@@ -105,10 +114,10 @@ async function offeredImage(drop, types, folder) {
         return null;
     let name = /;name="?([^"]*)/.exec(type)?.[1];
     if (!name && types.includes('application/x-moz-file-promise-dest-filename'))
-        name = await readText(drop, 'application/x-moz-file-promise-dest-filename').catch(() => null);
+        name = await readText(source, 'application/x-moz-file-promise-dest-filename').catch(() => null);
     try {
-        const [stream] = await drop.read_async([type], PRIORITY, null);
-        return await save(stream, name || 'image', folder, MAX_IMAGE_BYTES);
+        const [stream] = await source.read_async([type], PRIORITY, null);
+        return await save(stream, name || unnamed, folder, MAX_IMAGE_BYTES);
     } catch (e) {
         if (e instanceof NotAnImage)
             return null;
@@ -116,14 +125,14 @@ async function offeredImage(drop, types, folder) {
     }
 }
 
-async function offeredUrl(drop, types) {
+async function offeredUrl(source, types) {
     const type = ['text/x-moz-url', 'text/uri-list'].find(t => types.includes(t));
-    const lines = type ? (await readText(drop, type)).split(/\r?\n/) : [];
+    const lines = type ? (await readText(source, type)).split(/\r?\n/) : [];
     return lines.find(l => l && !l.startsWith('#')) ?? '';
 }
 
-async function readText(drop, type) {
-    const [stream] = await drop.read_async([type], PRIORITY, null);
+async function readText(source, type) {
+    const [stream] = await source.read_async([type], PRIORITY, null);
     const {bytes} = await fill(stream, CHUNK);
     // Browsers send UTF-16 for their own types; any ASCII in it leaves zero bytes.
     const data = bytes.toArray();

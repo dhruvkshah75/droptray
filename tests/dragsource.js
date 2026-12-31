@@ -1,4 +1,4 @@
-// A window whose whole area can be dragged. Run in a test shell:
+// A window whose whole area can be dragged; Ctrl+C copies the same. Run in a test shell:
 //   gjs -m tests/dragsource.js files|text|link|image|chrome-image|url [PATH... or URL]
 import Gdk from 'gi://Gdk?version=4.0';
 import Gio from 'gi://Gio';
@@ -48,6 +48,10 @@ window.child.add_controller(source);
 const motion = new Gtk.EventControllerMotion();
 motion.connect('enter', () => (window.title = `dragsource:${kind}:ready`));
 window.child.add_controller(motion);
+const keys = new Gtk.ShortcutController();
+keys.add_shortcut(Gtk.Shortcut.new(Gtk.ShortcutTrigger.parse_string('<Control>c'),
+    Gtk.CallbackAction.new(() => window.get_clipboard().set_content(provider))));
+window.add_controller(keys);
 window.connect('close-request', () => loop.quit());
 window.present();
 loop.run();
