@@ -241,7 +241,7 @@ tests/   *.test.js  dragsource.js  droptarget.js  drive.js  cpu.sh  shell.sh  re
 - **Clipboard:** Ctrl+V takes files, or an image, saved as `Pasted <date> <time>.png` in `~/DropTray/<tray>/`. Ctrl+C copies the selected files.
 - **Lip:** `+` opens a file window, "more" has paste, fold up, new tray and delete, `×` hides. A file has one button, remove; open, show in Files and copy are in its right-click menu. Type badges and sizes are gone; the tooltip has the size.
 - **Look:** a moulded rim lit from the top, a well lined with felt (`tray/felt.png`, a 128 px tile), photos as prints with a white border. Still no colours of its own except the desktop's accent for selection and drops.
-- **Icon:** sheets in a tray with a thumb scoop. `icons/droptray-symbolic.svg` for the top bar, `docs/icon.svg` in colour.
+- **Icon:** `icons/droptray-symbolic.svg` for the top bar: a page, seen from the front, going into an open tray. It must not look like Stash's (flat lines over a box), which is in the same top bar. `docs/icon.svg` is in colour.
 
 ## Later, not now
 GNOME 47–50 (49 replaces `Meta.WaylandClient.spawnv` with `new_subprocess`, and moves `hide_from_window_list` to `Meta.Window`), publishing to extensions.gnome.org, plain text, removing items after dragging out, live watching for moved files.
@@ -325,3 +325,4 @@ GNOME 47–50 (49 replaces `Meta.WaylandClient.spawnv` with `new_subprocess`, an
 - Idle CPU (nested, 60 s): off 0.30% / on 0.27%. Dragging for 10 s: text 15.6%, files 17.0%, tray app 0.1%; side by side with the version before, files were 16.0% against 15.3%, within the usual spread. Open tray at rest: shell 0.1%, app 0.0%. From the end of the delay to a visible tray: cold 401, 231, 260 ms, warm 8-9 ms. 200 images: opening pause 127 ms, scrolling 16 ms, 248 MB.
 - `make drive` has two more parts: `size` and `clipboard`.
 - Ctrl+V needs the tray to have the focus: click it, or open it with the shortcut. After a drop the focus stays with the other app, on purpose.
+- The app writes `droptray` to `/proc/self/comm` when it starts, so `top` and the system monitor list it by that name and not as `gjs`. The extension itself cannot have a name there: it is part of the `gnome-shell` process.

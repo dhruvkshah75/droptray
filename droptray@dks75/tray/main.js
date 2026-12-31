@@ -152,4 +152,10 @@ const TrayApp = GObject.registerClass(class TrayApp extends Adw.Application {
     }
 });
 
+// What `top` and the system monitor show; without this every GJS program is called "gjs".
+try {
+    Gio.File.new_for_path('/proc/self/comm').append_to(Gio.FileCreateFlags.NONE, null).write('droptray', null);
+} catch (e) {
+    logError(e, 'naming the process');
+}
 new TrayApp().run([programInvocationName]);

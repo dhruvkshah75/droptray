@@ -224,6 +224,8 @@ async function trayTests(files) {
         });
     }
     check('the tray holds the 3 files', await trayCount() === 3, `${await trayCount()}`);
+    const [, comm] = GLib.file_get_contents(`/proc/${trayPid()}/comm`);
+    check('top shows the app as droptray', new TextDecoder().decode(comm) === 'droptray\n');
 
     await pointer([['move', ...centre(await find('droptray:'))], ['press', 0, 0], ['release', 0, 0], ['wait', 100, 0]]);
     check('a click focuses the tray', (await find('droptray:')).focused);

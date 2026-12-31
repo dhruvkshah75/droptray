@@ -131,6 +131,14 @@ Measured in a test shell on Ubuntu 24.04, in % of one CPU core:
 | Dragging files for 10 s | 17.0% | 0.1% |
 | A tray open, untouched | 0.1% | 0.0% |
 
+**To watch it yourself,** look for `droptray` in `top` or the system monitor while a tray has been open in the last five minutes:
+
+```bash
+top -p "$(pgrep -x droptray)"
+```
+
+The part that watches for drags is not listed on its own: GNOME runs every extension inside `gnome-shell`. `make cpu` shows what that part costs, by comparing two test shells with it off and on.
+
 Once the delay is over, the tray shows within about 10 ms, or 200 to 400 ms if the app has to start first.
 
 ## Troubleshooting
