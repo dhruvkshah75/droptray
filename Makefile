@@ -2,7 +2,7 @@ UUID     := droptray@dks75
 SRC      := $(CURDIR)/$(UUID)
 DEST     := $(HOME)/.local/share/gnome-shell/extensions/$(UUID)
 
-.PHONY: all schemas install uninstall pack test nested drags headless drive $(DRIVES) cpu logs
+.PHONY: all schemas install uninstall pack test nested drags headless drive $(DRIVES) drive-zip drive-cpu cpu logs
 
 all: schemas
 
@@ -45,13 +45,22 @@ drags: schemas
 
 # Scripted drags, each part in a headless shell of its own, side by side. Run one
 # part alone with e.g. `make drive-tray` (do that to compare its timings).
-DRIVES := drive-drags drive-tray drive-idle drive-trays drive-imports drive-looks drive-many
+DRIVES := drive-drags drive-tray drive-triggers drive-prefs drive-idle drive-trays drive-imports drive-looks drive-many
 drive: schemas
 	@$(MAKE) --no-print-directory -k -j4 -Otarget $(DRIVES)
 $(DRIVES): drive-%: schemas
 	@mkdir -p .nested && rm -rf .nested/$@/data/droptray .nested/$@/DropTray
 	@RUN=$@ DROPTRAY_EXIT_MS=8000 tests/shell.sh headless gjs -m tests/drive.js $* 2>.nested/$@.err
 	@[ $* != trays ] || RUN=$@ tests/shell.sh headless gjs -m tests/drive.js restored 2>>.nested/$@.err
+
+# The release zip, installed as a user would into an empty test shell.
+drive-zip: pack
+	@rm -rf .nested/$@
+	@RUN=$@ ZIP=$(UUID).shell-extension.zip tests/shell.sh headless gjs -m tests/drive.js triggers 2>/dev/null
+
+# CPU during a drag and with a tray open. About a minute.
+drive-cpu: schemas
+	@RUN=$@ DROPTRAY_EXIT_MS=60000 tests/shell.sh headless gjs -m tests/drive.js cpu 2>.nested/$@.err
 
 # Idle CPU with the extension off and on. Takes about 75 seconds.
 cpu: schemas

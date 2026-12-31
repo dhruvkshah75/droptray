@@ -1,5 +1,5 @@
 // Scripted drags, run by `make drive` inside headless shells, one per part:
-//   gjs -m tests/drive.js drags|tray|idle|trays|restored|imports|looks|many
+//   gjs -m tests/drive.js drags|tray|triggers|prefs|idle|trays|restored|imports|looks|many|cpu
 import GdkPixbuf from 'gi://GdkPixbuf';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -110,6 +110,7 @@ const list = async () => (await tray.ListTraysAsync())[0];
 const counts = async () => (await list()).map(t => t[3]);
 const trayCount = async () => (await counts())[0];
 
+const DELAY = 300; // the default of auto-delay-ms
 const SHADOW = 24; // how far a tray's shadow reaches
 
 /** Pixels outside `frame` and its shadow (and the clock) that differ between two screenshots. */
@@ -162,7 +163,7 @@ async function dragUntilTray(from, to, name) {
     check(`${name}: ${shots.length} screenshots change only there`, stray.every(n => n < 5000), `${stray}`);
     check(`${name}: focus stays with the source`, !win.focused && (await find('dragsource:')).focused);
     check(`${name}: not in Alt+Tab or the overview`, !win.altTab && !win.overview, JSON.stringify(win));
-    return {win, ms: (shown.time - session.start) / 1000};
+    return {win, ms: (shown.time - session.start) / 1000 - DELAY};
 }
 
 /** Lets go of the drag: the source must still have the focus afterwards. */
@@ -219,7 +220,9 @@ async function trayTests(files) {
     await pointer([['move', ...centre(await find('droptray:'))], ['press', 0, 0], ['release', 0, 0], ['wait', 100, 0]]);
     check('a click focuses the tray', (await find('droptray:')).focused);
 
+    await click(control(await find('droptray:'), 2)); // a tray offered during a drag is folded up
     const before = (await find('droptray:')).frame;
+    check('and its button unfolds it', before[2] === 300, `${before}`);
     const target = await openTarget();
     const got = [];
     for (let i = 0; i < files.length; i++)
@@ -235,14 +238,11 @@ async function trayTests(files) {
         await withSource('files', files, async from => {
             warm.push((await dragUntilTray(from, away(from), `warm${i}`)).ms);
             await letGo(`warm${i}`);
-            const {frame} = await find('droptray:');
-            await pointer([['move', from[0] + 5, from[1]], ['move', ...from], ['press', 0, 0], ...line(from, away(from))]);
-            await letGo(`warm${i}, tray already open`);
-            check(`warm${i}: an open tray stays where it is`, `${(await find('droptray:')).frame}` === `${frame}`);
+            check(`warm${i}: let go elsewhere, it goes`, !await find('droptray:'));
         });
     }
     const times = l => l.map(ms => ms.toFixed(0)).join(', ');
-    print(`     drag start to visible tray, ms: cold ${times(cold)}; warm ${times(warm)}`);
+    print(`     from the end of the delay to a visible tray, ms: cold ${times(cold)}; warm ${times(warm)}`);
 
     await hideTray();
     await withSource('files', files, async from => {
@@ -254,6 +254,194 @@ async function trayTests(files) {
         await dragUntilTray(from, away(from), 'after-crash');
         await letGo('after-crash');
     });
+}
+
+const SCHEMA = 'org.gnome.shell.extensions.droptray';
+const gsettings = (...args) => Gio.Subprocess.new(['gsettings', '--schemadir', `${UUID}/schemas`, ...args],
+    Gio.SubprocessFlags.STDOUT_PIPE).communicate_utf8(null, null)[1].trim();
+const set = async (key, value) => {
+    gsettings('set', SCHEMA, key, value);
+    await sleep(200); // for the shell to hear of it
+};
+const SUPER = 0xffeb;
+const superZ = () => pointer([['down', SUPER, 0], ['key', 122, 0], ['up', SUPER, 0], ['wait', 400, 0]]);
+
+/** What makes a tray come and go: each trigger, the end of the drag, the shortcut. */
+async function triggerTests(files) {
+    const shown = () => find('droptray:tray:');
+    /** Runs `steps` as a drag that starts at the source; fn then looks, still mid-drag. */
+    const during = (steps, fn) => withSource('files', files, async from => {
+        await pointer([['press', 0, 0], ...steps(from)]);
+        const result = await fn(from);
+        await pointer(release);
+        return result;
+    });
+    const move = ([x, y]) => line([x, y], [x + 180, y + 150]);
+    const shake = ([x, y]) => Array.from({length: 7}, (_, i) => line([x + (i % 2) * 90, y], [x + ((i + 1) % 2) * 90, y], 5)).flat();
+
+    // The shortcut, with no tray yet.
+    await superZ();
+    await until('a focused tray from the shortcut', async () => (await shown())?.focused);
+    check('the shortcut makes and focuses the first tray', true);
+    await sleep(400);
+    await type('Photos'); // and no Enter
+    await superZ();
+    check('the shortcut hides it, and keeps the name being typed', !await shown() && (await list())[0][1] === 'Photos', JSON.stringify(await list()));
+    await superZ();
+    check('and shows it again', (await shown())?.focused, JSON.stringify(await shown()));
+
+    // Where it was is remembered.
+    const grip = at(await shown(), LIP);
+    await pointer([['move', ...grip], ['press', 0, 0], ...line(grip, [grip[0] + 800, grip[1] + 60]), ...release]);
+    const {frame} = await shown();
+    await superZ();
+    await superZ();
+    check('it comes back where it was', `${(await shown()).frame}` === `${frame}`, `${(await shown())?.frame} wanted ${frame}`);
+    await during(move, async () => check('a tray the user opened does not move for a drag', `${(await shown()).frame}` === `${frame}`));
+    check('nor hide after it', `${(await shown())?.frame}` === `${frame}`);
+    await superZ();
+    const [[id]] = await list();
+    await set('positions', `{'${id}': (5000, 5000), 'deleted': (1, 1)}`);
+    await superZ();
+    const [x, y, w, h] = (await shown()).frame;
+    check('a position off the screen is moved onto it', x + w === 1400 && y + h === 900, `${[x, y, w, h]}`);
+    await superZ();
+    check('positions of deleted trays are forgotten', gsettings('get', SCHEMA, 'positions') === `{'${id}': (${x}, ${y})}`, gsettings('get', SCHEMA, 'positions'));
+
+    await superZ();
+    await withSource('files', files, async from => {
+        await pointer([['press', 0, 0], ...line(from, at(await shown(), NAME)), ...release]);
+    });
+    check('a drop on the name is a drop into the tray', await trayCount() === files.length && (await list())[0][1] === 'Photos', JSON.stringify(await list()));
+    await click(cell(await shown(), 0));
+    await pointer([['down', CTRL, 0], ['key', 97, 0], ['up', CTRL, 0], ['key', 0xffff, 0], ['wait', 500, 0]]);
+    await superZ();
+
+    // Auto.
+    const places = gsettings('get', SCHEMA, 'positions');
+    await during(from => line(from, [from[0] + 60, from[1]], 5), () => null);
+    await sleep(600);
+    check('auto: a drag shorter than the delay shows nothing', !await shown());
+    await set('auto-delay-ms', '900');
+    await during(from => [...move(from), ['wait', 250, 0]], async () => check('auto: the delay setting applies at once', !await shown()));
+    await sleep(900);
+    await set('auto-delay-ms', '300');
+    await during(from => [...move(from), ['wait', 300, 0]], async () => {
+        const win = await shown();
+        check('auto: the tray appears, folded up', win?.frame[2] === 220 && !win.focused, JSON.stringify(win));
+    });
+    check('auto: let go elsewhere, it goes', !await shown());
+    check('and its place is not remembered', gsettings('get', SCHEMA, 'positions') === places);
+    await during(from => [...move(from), ['wait', 300, 0]], async from => {
+        await pointer(line([from[0] + 180, from[1] + 150], centre(await shown()), 5));
+    });
+    await until('the drop', async () => await trayCount() === files.length);
+    check('auto: dropped into, it stays', !!await shown());
+
+    // Unfolding at the bottom of the screen.
+    await hideTray();
+    await withSource('files', files, async from => {
+        await pointer([['press', 0, 0], ...line(from, [1100, 700]), ['wait', 300, 0]]);
+        await pointer([...line([1100, 700], centre(await shown()), 5), ...release]);
+        await click(control(await shown(), 2));
+        await sleep(400);
+        const [, top, wide, high] = (await shown()).frame;
+        check('unfolded near the bottom it stays on screen', wide === 300 && top + high <= 900, `${(await shown()).frame}`);
+    });
+    await hideTray();
+
+    // Shake.
+    await set('trigger-mode', 'shake');
+    await during(from => [...move(from), ['wait', 600, 0]], async () => check('shake: a plain drag shows nothing', !await shown()));
+    await during(from => [...shake(from), ['wait', 200, 0]], async () => check('shake: a shake shows the tray', !!await shown()));
+    check('shake: let go elsewhere, it goes', !await shown());
+
+    // Only at the icon.
+    await set('trigger-mode', 'indicator');
+    await during(from => [...shake(from), ['wait', 600, 0]], async () => check('indicator: no drag shows a tray', !await shown()));
+    await withSource('files', files, async from => {
+        check('indicator: the icon still opens the picker', !!await dragToPicker(from));
+        await pointer(release);
+        await pickerGone();
+    });
+    await set('trigger-mode', 'auto');
+
+    await set('toggle-shortcut', "['<Super>y']");
+    await superZ();
+    check('a changed shortcut frees the old one', !await shown());
+    await set('toggle-shortcut', "['<Super>z']");
+
+    // Turned off in the middle of a drag, with the timer running and an open tray.
+    await superZ();
+    check('the shortcut works again', !!await shown());
+    const last = (await shown()).frame;
+    await during(from => line(from, [from[0] + 60, from[1]], 3), async () => {
+        await extension('DisableExtension');
+        await sleep(600);
+        check('turned off mid-drag: the app and its name are gone', !trayRunning());
+        await extension('EnableExtension');
+        await until('the extension', state);
+    }).catch(() => null); // its pointer went with it
+    await sleep(300);
+    const [px, py] = last;
+    check('and the place of the open tray is kept', gsettings('get', SCHEMA, 'positions').includes(`(${px}, ${py})`), gsettings('get', SCHEMA, 'positions'));
+}
+
+/** The settings window: pick a trigger, change the shortcut and turn it off. */
+async function prefsTests() {
+    Gio.Subprocess.new(['gnome-extensions', 'prefs', UUID], Gio.SubprocessFlags.NONE);
+    const win = await until('the settings', async () => {
+        const w = await find('DropTray');
+        return w?.focused && w.frame[2] > 0 && w;
+    });
+    await sleep(1000);
+    await shotTo('prefs');
+    const on = dy => [win.frame[0] + 320, win.frame[1] + dy];
+    const shortcut = () => gsettings('get', SCHEMA, 'toggle-shortcut');
+    const change = async (...keys) => {
+        await click(on(323));
+        const dialog = await until('the shortcut dialog', async () => (await find('New shortcut'))?.focused);
+        await sleep(300);
+        await shotTo('prefs-shortcut');
+        await pointer([...keys, ['wait', 500, 0]]);
+        return dialog;
+    };
+    await change(['down', SUPER, 0], ['key', 121, 0], ['up', SUPER, 0]);
+    check('a new shortcut is taken', shortcut() === "['<Super>y']" && !await find('New shortcut'), shortcut());
+    await change(['key', 121, 0]);
+    check('a key without a modifier is not', shortcut() === "['<Super>y']" && !!await find('New shortcut'), shortcut());
+    await pointer([['key', 0xff1b, 0], ['wait', 500, 0]]);
+    await change(['key', 0xff1b, 0]);
+    check('Escape changes nothing', shortcut() === "['<Super>y']" && !await find('New shortcut'), shortcut());
+    await change(['key', 0xff08, 0]);
+    check('Backspace turns it off', shortcut() === '@as []', shortcut());
+
+    await click(on(150));
+    await pointer([['key', 0xff54, 0], ['key', 0xff0d, 0], ['wait', 500, 0]]);
+    check('the trigger can be changed', gsettings('get', SCHEMA, 'trigger-mode') === "'shake'", gsettings('get', SCHEMA, 'trigger-mode'));
+    await shotTo('prefs-shake');
+}
+
+/** CPU during 10 seconds of dragging text, which we ignore, and then files; and with a tray open at rest. */
+async function cpuTests(files) {
+    const used = async (what, seconds, fn) => {
+        const pids = {'gnome-shell': Number(GLib.getenv('SHELL_PID')), ...trayRunning() && {'tray app': trayPid()}};
+        const before = Object.values(pids).map(ticks);
+        await fn();
+        const cpu = Object.entries(pids).map(([name, pid], i) => `${name} ${((ticks(pid) - before[i]) / seconds).toFixed(1)}%`);
+        print(`     ${what}, ${seconds} s: ${cpu.join(', ')}`); // 100 ticks a second
+    };
+    for (const [kind, paths] of [['text', []], ['files', files]]) {
+        await withSource(kind, paths, async from => {
+            await pointer([['press', 0, 0], ...line(from, [from[0], from[1] + 100]), ['wait', 1000, 0]]); // the tray is up by now
+            await used(`dragging ${kind}`, 10, () => pointer(Array.from({length: 600}, (_, i) =>
+                ['move', Math.round(from[0] + 150 * Math.sin(i / 20)), Math.round(from[1] + 100 * Math.cos(i / 20))])));
+            await pointer(release);
+        });
+    }
+    await tray.ShowTrayAsync((await list())[0][0], 500, 300);
+    await sleep(8000); // see looksTests
+    await used('a visible tray at rest', 20, () => sleep(20000));
 }
 
 const menu = async () => (await state()).menu;
@@ -307,6 +495,7 @@ async function traysTests(files) {
         const {at} = await menu();
         await shotTo('picker');
         check('the picker is right below the icon', picker.frame[1] < 60 && Math.abs(picker.frame[0] - at[0]) < 260, `${picker.frame}`);
+        check('the tray offered for the drag makes way for the picker', !await find('droptray:tray:'));
         check('the picker takes no focus and is not in Alt+Tab', !picker.focused && !picker.altTab);
         await pointer([...line(at, pickerRow(picker, 1, 4), 5), ...release]);
         await until('the drop', async () => (await counts())[1] === files.length);
@@ -446,6 +635,7 @@ async function restoredTests(files) {
 async function idleTests(files) {
     await withSource('files', files, async from => {
         await dragUntilTray(from, [from[0] + 180, from[1] + 150], 'idle');
+        await pointer([...line([from[0] + 180, from[1] + 150], centre(await find('droptray:')), 5), ['wait', 100, 0]]);
         await letGo('idle');
     });
 
@@ -633,6 +823,15 @@ async function looksTests() {
         await type('Second\n');
         check('"New tray" on a tray opens one ready for its name', (await list())[1]?.[1] === 'Second', JSON.stringify(await list()));
 
+        const second = () => find(`droptray:tray:${second.id}:`);
+        [, [second.id]] = await list();
+        await click(control(await second(), 2));
+        await withSource('files', [images[0]], async from => {
+            await pointer([['press', 0, 0], ...line(from, centre(await second())), ...release]);
+        });
+        await sleep(400);
+        check('folded up with one picture it is no higher', (await second()).frame[3] < 140 && (await counts())[1] === 1, `${(await second()).frame}`);
+
         // The dark theme.
         GLib.spawn_command_line_sync('gsettings set org.gnome.desktop.interface color-scheme prefer-dark');
         await sleep(800);
@@ -693,6 +892,7 @@ async function manyTests() {
 
 async function main() {
     await until('the debug hooks', state);
+    gsettings('reset-recursively', SCHEMA); // left over from the last run
     // The shell starts in the overview, and ignores a request to leave it that comes too early.
     await until('the overview', overviewActive);
     await until('the desktop', async () => {
@@ -702,7 +902,7 @@ async function main() {
     });
 
     const files = ['CLAUDE.md', 'Makefile', 'docs/PLAN.md'].map(f => GLib.build_filenamev([GLib.get_current_dir(), f]));
-    await {drags: dragTests, tray: trayTests, idle: idleTests, trays: traysTests, imports: importTests, restored: restoredTests,
+    await {drags: dragTests, tray: trayTests, triggers: triggerTests, prefs: prefsTests, cpu: cpuTests, idle: idleTests, trays: traysTests, imports: importTests, restored: restoredTests,
         looks: looksTests, many: manyTests}[programArgs[0]](files);
 }
 

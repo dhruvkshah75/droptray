@@ -13,7 +13,7 @@
 | 2 | Tray window appears mid-drag, takes a drop, gives it back | done (real drags by hand still to do) |
 | 3 | Many trays: storage, top-bar menu, drag picker, browser images | done (real drags by hand still to do) |
 | 4 | Tray UI | done (real drags by hand still to do) |
-| 5 | Triggers, shortcut, settings, release | not started |
+| 5 | Triggers, shortcut, settings, release | done (manual checklist in the real session still to do) |
 
 ## Goal
 A drop tray for files on GNOME 46, Ubuntu 24.04, Wayland. The aim is that it works well on Dhruv's machine; other versions come later. Lightweight and smooth beats every feature.
@@ -47,7 +47,7 @@ A drop tray for files on GNOME 46, Ubuntu 24.04, Wayland. The aim is that it wor
 **Files**
 ```
 droptray@dks75/
-  metadata.json  extension.js  prefs.js  stylesheet.css  schemas/  icons/
+  metadata.json  extension.js  prefs.js  schemas/  icons/
   lib/   safe.js  iface.js  triggers.js*  dragWatcher.js  trayProcess.js
          trayWindows.js  indicator.js  debug.js (test only)
   tray/  main.js  store.js*  importer.js  thumbs.js  fileCell.js  trayWindow.js  picker.js  style.css
@@ -60,14 +60,16 @@ tests/   *.test.js  dragsource.js  droptarget.js  drive.js  cpu.sh  shell.sh  re
 | Member | Signature | Meaning |
 |---|---|---|
 | `ShowTray(id, x, y)` | `sii` | `-1,-1` means "extension decides"; an empty id means the first tray, made if there is none |
+| `OfferTray(id)` | `s` | shows a tray folded up for the drag in progress |
 | `HideTray(id)` | `s` | |
 | `ListTrays()` | → `a(sssu)` | id, name, colour, item count |
 | `NewTray(name)` | `s` → `s` | returns id; empty name means "Tray N" |
-| `ShowPicker(x, y)`, `HidePicker()` | `ii`, – | list of drop targets shown during a drag |
+| `ShowPicker(x, y)` | `ii` | list of drop targets shown during a drag; replaces an offered tray |
+| `EndDrag()` | – | sent after every file drag: closes the picker, and an offered tray that got nothing |
 | signal `TraysChanged` | `a(sssu)` | sent after any change |
 | signal `TrayUsed` | `s` | sent on show and on drop |
 
-**Window title** is how the extension identifies and places a window: `droptray:tray:<id>:<x>,<y>` or `droptray:picker::<x>,<y>`. Set a readable accessible label separately.
+**Window title** is how the extension identifies and places a window: `droptray:tray:<id>:<x>,<y>` or `droptray:picker::<x>,<y>`. A tray offered for a drag has `drag` in place of the position, and `kept` once something was dropped into it. Set a readable accessible label separately.
 
 **Show sequence** (extension):
 1. `window-created` and `owns_window`: `skipNextEffect`, opacity 0, `hide_from_window_list`.
@@ -290,3 +292,14 @@ GNOME 47–50 (49 replaces `Meta.WaylandClient.spawnv` with `new_subprocess`, an
 - A tray opened by "New tray" on another tray takes the focus: `trayWindows.js` gives the focus back only when no tray had it (or during a drag).
 - `make drive` has two more parts, `looks` (every state, with screenshots in `.nested/drive-looks/`) and `many` (200 images), and runs 4 at a time: 7 at once made start-up checks flaky.
 
+**Checkpoint 5**
+- Idle CPU (nested, 60 s): off 0.27% / on 0.22%. Dragging for 10 s (headless): text, which we ignore, 15.4%; files, with the tray up, 15.7%, tray app 0.0%. A tray open at rest: shell 0.1%, tray app 0.0%.
+- From the end of the auto-appear delay to a visible tray: cold 408, 220, 202 ms, warm 7–9 ms (as in checkpoint 4).
+- Settings are read at the start of each drag, so there is nothing to keep in step and changes apply at once.
+- `Gtk.EditableLabel` has a text drag source on its label and a text drop target. Unnoticed since checkpoint 4, they lost files dropped on the tray's name and sometimes turned moving the tray into dragging its name (7 of 12 runs right after a rename). `trayWindow.js` removes both.
+- `hexpand` spreads from a child to its parents unless the parent sets it itself. That gave a folded tray with one picture 190 px of height instead of about 121.
+- `make drive-zip` installs the packed zip into an empty test shell (`ZIP=` in `tests/shell.sh`) and runs the trigger tests on it. `make drive-cpu` measures drags and an open tray.
+- The at-rest check of `drive-looks` can show 1–2 ticks when four or more shells run at once; alone it is 0.
+- `inhibit_system_shortcuts()` in the settings window makes the shell ask for permission first, so it is not used: a shortcut the desktop already uses simply cannot be picked.
+- Not tested: a second monitor and full-screen apps (headless has one monitor), the shake by hand.
+- The recording in `docs/` was made in a headless shell with real Files and Chrome: one screenshot per pointer step, played at 20 fps, so its speed is not a measurement.

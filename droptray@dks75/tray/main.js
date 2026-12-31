@@ -64,6 +64,7 @@ const TrayApp = GObject.registerClass(class TrayApp extends Adw.Application {
     /** Puts what was dropped into a tray (null: a new one), and says so if it cannot. */
     async receive(id, drop) {
         const tray = this.store.find(id) ?? this.store.create('');
+        this._windows.get(tray.id)?.keep();
         this.hold(); // a download may outlast every window
         const {uris, message} = await importDrop(drop, tray.name);
         this.release();
@@ -80,6 +81,14 @@ const TrayApp = GObject.registerClass(class TrayApp extends Adw.Application {
     }
 
     ShowTray(id, x, y) {
+        this._show(id, `${x},${y}`);
+    }
+
+    OfferTray(id) {
+        this._show(id, 'drag');
+    }
+
+    _show(id, at) {
         const tray = id ? this.store.find(id) : this.store.trays[0] ?? this.store.create('');
         if (!tray)
             throw new Error(`no tray ${id}`);
@@ -87,7 +96,7 @@ const TrayApp = GObject.registerClass(class TrayApp extends Adw.Application {
             this._windows.set(tray.id, new TrayWindow(this, tray));
         const window = this._windows.get(tray.id);
         this.add_window(window); // a listed window keeps the app alive
-        window.showAt(x, y);
+        window.showAt(at);
         if (this._unnamed === tray.id)
             window.editName();
         this._unnamed = null;
@@ -111,20 +120,28 @@ const TrayApp = GObject.registerClass(class TrayApp extends Adw.Application {
     ShowPicker(x, y) {
         if (this._picker)
             return;
+        this._withdraw(); // it would be in the way
         this._picker = new PickerWindow(this, x, y);
         this._picker.connect('unrealize', () => (this._picker = null));
         this._picker.visible = true;
     }
 
-    /** Called when the drag ends, also when it ends in a drop on the picker itself. */
-    HidePicker() {
-        if (!this._picker)
-            return;
+    /** Hides a tray that was offered for the drag and got nothing. */
+    _withdraw() {
+        for (const window of this._windows.values()) {
+            if (window.visible && window.offered)
+                window.hide();
+        }
+    }
+
+    /** Called when any file drag ends, also when it ends in a drop on one of our own windows. */
+    EndDrag() {
         // The compositor sent that drop before this call, but on another socket:
         // fetch it, and let it be handled first.
         Gdk.Display.get_default().sync();
         GLib.idle_add(GLib.PRIORITY_LOW, () => {
             this._picker?.destroy();
+            this._withdraw();
             return GLib.SOURCE_REMOVE;
         });
     }

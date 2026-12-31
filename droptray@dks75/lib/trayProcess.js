@@ -12,13 +12,14 @@ const TrayProxy = Gio.DBusProxy.makeProxyWrapper(IFACE);
 export class TrayProcess {
     /**
      * @param {string} script path of tray/main.js
+     * @param {Gio.Settings} settings
      * @param {(trays: Array) => void} onTrays called with [id, name, colour, item count] for each tray, now and on every change
      */
-    constructor(script, onTrays) {
+    constructor(script, settings, onTrays) {
         this._script = script;
+        this._settings = settings;
         this._onTrays = onTrays;
         this._trays = null; // null until known
-        this._lastUsed = null;
         this._client = null;
         this._process = null;
         this._queue = []; // calls to make once the app is on the bus
@@ -33,7 +34,7 @@ export class TrayProcess {
         this._ownerId = this._proxy.connect('notify::g-name-owner', guard('tray owner', () => this._flush()));
         this._signalIds = [
             this._proxy.connectSignal('TraysChanged', guard('trays changed', (_p, _owner, [trays]) => this._setTrays(trays))),
-            this._proxy.connectSignal('TrayUsed', guard('tray used', (_p, _owner, [id]) => (this._lastUsed = id))),
+            this._proxy.connectSignal('TrayUsed', guard('tray used', (_p, _owner, [id]) => this._settings.set_string('last-tray', id))),
         ];
         this._readFile();
     }
@@ -48,9 +49,14 @@ export class TrayProcess {
         this._client = null;
     }
 
-    /** The tray to offer for a drag: the last one used, or the first (made by the app if there is none). */
+    /** The tray for a drag or the shortcut: the last one used, or the first. Empty if there is none. */
     get defaultTray() {
-        return this._trays?.some(([id]) => id === this._lastUsed) ? this._lastUsed : '';
+        const last = this._settings.get_string('last-tray');
+        return this.has(last) ? last : this._trays?.[0]?.[0] ?? '';
+    }
+
+    has(id) {
+        return this._trays?.some(t => t[0] === id) ?? false;
     }
 
     /**
@@ -66,9 +72,11 @@ export class TrayProcess {
         this._flush();
     }
 
-    hidePicker() {
+    /** Tells the app that the drag is over, and drops what it was still to show for it. */
+    endDrag() {
+        this._queue = this._queue.filter(([method]) => method !== 'OfferTray' && method !== 'ShowPicker');
         if (this._process)
-            this.call('HidePicker', []);
+            this.call('EndDrag', []);
     }
 
     /** @param {?Meta.Window} win */

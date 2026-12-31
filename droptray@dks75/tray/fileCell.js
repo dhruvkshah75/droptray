@@ -16,7 +16,8 @@ const ICON = 0.7; // an icon fills its square, a photo rarely does: this evens t
 /** The picture of a file, or the icon of its type, in a square of `size`. */
 export const Thumb = GObject.registerClass(class Thumb extends Gtk.Box {
     _init(size, valign = Gtk.Align.CENTER) {
-        super._init({width_request: size, height_request: size, halign: Gtk.Align.CENTER, valign: Gtk.Align.CENTER});
+        // Not hexpand, which it would take over from the picture: alone in a row, that would make it as high as it is wide.
+        super._init({width_request: size, height_request: size, hexpand: false, halign: Gtk.Align.CENTER, valign: Gtk.Align.CENTER});
         this._size = size;
         this._file = null;
         this._picture = new Gtk.Picture({

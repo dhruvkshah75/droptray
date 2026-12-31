@@ -1,6 +1,7 @@
 {
   "uuid": "droptray@dks75",
   "name": "DropTray",
+  "version-name": "1.0",
   "description": "A tray for files that appears while you drag, so you can put them down and pick them up later.",
   "shell-version": [
     "46"

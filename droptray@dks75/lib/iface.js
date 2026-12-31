@@ -8,6 +8,8 @@ export const IFACE = `
   <interface name="${APP_ID}">
     <!-- id, x, y; -1,-1 means "the extension decides where"; an empty id means the first tray, made if there is none -->
     <method name="ShowTray"><arg type="s" direction="in"/><arg type="i" direction="in"/><arg type="i" direction="in"/></method>
+    <!-- shows a tray folded up for the drag in progress; EndDrag hides it again if nothing was dropped into it -->
+    <method name="OfferTray"><arg type="s" direction="in"/></method>
     <method name="HideTray"><arg type="s" direction="in"/></method>
     <!-- id, name, colour, item count -->
     <method name="ListTrays"><arg type="a(sssu)" direction="out"/></method>
@@ -15,7 +17,7 @@ export const IFACE = `
     <method name="NewTray"><arg type="s" direction="in"/><arg type="s" direction="out"/></method>
     <!-- drop targets for every tray, shown during a drag -->
     <method name="ShowPicker"><arg type="i" direction="in"/><arg type="i" direction="in"/></method>
-    <method name="HidePicker"/>
+    <method name="EndDrag"/>
     <signal name="TraysChanged"><arg type="a(sssu)"/></signal>
     <!-- id, on show and on drop -->
     <signal name="TrayUsed"><arg type="s"/></signal>

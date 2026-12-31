@@ -1,19 +1,28 @@
 // Places the tray app's windows. Wayland apps can neither position themselves nor
 // decline focus, so each new window stays invisible until it has been moved.
 
+import GLib from 'gi://GLib';
+import Mtk from 'gi://Mtk';
+
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {guard} from './safe.js';
 import {keepInside, placeNear} from './triggers.js';
 
+const TOGGLE_US = 150000; // shown again within 100 ms of hiding, a window comes back empty
+
 export class TrayWindows {
     /**
      * @param {import('./trayProcess.js').TrayProcess} process
      * @param {import('./dragWatcher.js').DragWatcher} watcher
+     * @param {import('gi://Gio').default.Settings} settings
      */
-    constructor(process, watcher) {
+    constructor(process, watcher, settings) {
         this._process = process;
         this._watcher = watcher;
+        this._settings = settings;
+        this._shown = new Set(); // trays on screen
+        this._toggled = 0;
         this._incoming = null; // a new window, not yet revealed
         this._previous = global.display.focus_window; // the last one focused that is not a tray
         this._wanted = null; // id of a tray the user asked for, which gets the focus when it shows
@@ -26,20 +35,59 @@ export class TrayWindows {
     destroy() {
         this._ids.forEach(id => global.display.disconnect(id));
         this._ids = [];
+        this._shown.forEach(win => {
+            win.disconnectObject(this);
+            this._savePosition(win);
+        });
+        this._shown.clear();
         this._incoming = null;
         this._previous = null;
     }
 
     /** Shows a tray because the user asked for it, so unlike one that shows by itself it gets the focus. */
     open(id) {
-        const shown = global.get_window_actors().find(a =>
-            this._process.owns(a.meta_window) && a.meta_window.title?.startsWith(`droptray:tray:${id}:`));
+        const shown = this._find(id);
         if (shown) {
-            shown.meta_window.activate(global.get_current_time());
+            shown.activate(global.get_current_time());
             return;
         }
         this._wanted = id;
-        this._process.call('ShowTray', [id, -1, -1]);
+        const [x, y] = this._settings.get_value('positions').deepUnpack()[id] ?? [-1, -1];
+        this._process.call('ShowTray', [id, x, y]);
+    }
+
+    /** Hides a tray if it is on screen, else opens it. */
+    toggle(id) {
+        const now = GLib.get_monotonic_time();
+        if (now - this._toggled < TOGGLE_US)
+            return;
+        this._toggled = now;
+        if (this._find(id))
+            this._process.call('HideTray', [id]);
+        else
+            this.open(id);
+    }
+
+    _find(id) {
+        return [...this._shown].find(win => win.title.startsWith(`droptray:tray:${id}:`));
+    }
+
+    _savePosition(win) {
+        const [, , id, at] = win.title.split(':');
+        if (at === 'drag') // it came and went by itself
+            return;
+        const {x, y} = win.get_frame_rect();
+        const all = Object.entries(this._settings.get_value('positions').deepUnpack()).filter(([i]) => this._process.has(i));
+        this._settings.set_value('positions', new GLib.Variant('a{s(ii)}',
+            {...Object.fromEntries(all), [id]: [Math.max(0, x), Math.max(0, y)]})); // below 0 means "none"
+    }
+
+    /** A tray that unfolds near an edge would grow off the screen. */
+    _keepOnScreen(win) {
+        const {x, y, width, height} = win.get_frame_rect();
+        const [toX, toY] = keepInside([x, y], [width, height], win.get_work_area_current_monitor());
+        if (toX !== x || toY !== y)
+            win.move_frame(false, toX, toY);
     }
 
     _created(win) {
@@ -73,22 +121,38 @@ export class TrayWindows {
     _reveal(win, actor) {
         if (this._incoming === win)
             this._incoming = null; // from now on a click may focus it
-        const [app, , id, at] = win.title?.split(':') ?? []; // droptray:<kind>:<id>:<x>,<y>
+        const [app, kind, id, at] = win.title?.split(':') ?? []; // droptray:<kind>:<id>:<x>,<y>
         if (app !== 'droptray') { // a menu of the tray, already in its place
             actor.opacity = 255;
             return;
         }
+        if (at === 'drag' && !this._watcher.session) // the drag was quicker; the app is about to hide it
+            return;
         const {width, height} = win.get_frame_rect();
-        const area = Main.layoutManager.getWorkAreaForMonitor(global.display.get_current_monitor());
         let [x, y] = at.split(',').map(Number);
-        [x, y] = x < 0
-            ? placeNear(global.get_pointer(), [width, height], area)
-            : keepInside([x, y], [width, height], area);
+        if (x >= 0) {
+            const monitor = global.display.get_monitor_index_for_rect(new Mtk.Rectangle({x, y, width, height}));
+            [x, y] = keepInside([x, y], [width, height],
+                Main.layoutManager.getWorkAreaForMonitor(monitor < 0 ? Main.layoutManager.primaryIndex : monitor));
+        } else {
+            [x, y] = placeNear(global.get_pointer(), [width, height],
+                Main.layoutManager.getWorkAreaForMonitor(global.display.get_current_monitor()));
+        }
         win.move_frame(false, x, y);
         win.make_above();
         win.raise();
         actor.get_allocation_box(); // lays it out now, so it is never drawn at its old place
         actor.opacity = 255;
+        if (kind === 'tray') {
+            this._shown.add(win);
+            win.connectObject(
+                'size-changed', guard('tray size', () => this._keepOnScreen(win)),
+                'unmanaging', guard('tray hidden', () => {
+                    win.disconnectObject(this);
+                    this._shown.delete(win);
+                    this._savePosition(win);
+                }), this);
+        }
         if (id && id === this._wanted && !this._watcher.session) {
             this._wanted = null;
             win.activate(global.get_current_time());

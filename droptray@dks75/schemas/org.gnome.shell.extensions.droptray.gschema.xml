@@ -1,5 +1,47 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <schemalist>
+  <enum id="org.gnome.shell.extensions.droptray.trigger-mode">
+    <value nick="auto" value="0"/>
+    <value nick="shake" value="1"/>
+    <value nick="indicator" value="2"/>
+  </enum>
   <schema id="org.gnome.shell.extensions.droptray" path="/org/gnome/shell/extensions/droptray/">
+    <key name="trigger-mode" enum="org.gnome.shell.extensions.droptray.trigger-mode">
+      <default>'auto'</default>
+      <summary>What makes a tray appear during a drag</summary>
+      <description>auto: any file drag; shake: shaking the pointer; indicator: only resting on the top-bar icon, which always works.</description>
+    </key>
+    <key name="auto-delay-ms" type="i">
+      <range min="100" max="2000"/>
+      <default>300</default>
+      <summary>How long a drag lasts before the tray appears by itself</summary>
+    </key>
+    <key name="shake-reversals" type="i">
+      <range min="2" max="8"/>
+      <default>3</default>
+      <summary>Changes of direction that make a shake</summary>
+    </key>
+    <key name="shake-window-ms" type="i">
+      <range min="200" max="1500"/>
+      <default>400</default>
+      <summary>Time within which they must happen</summary>
+    </key>
+    <key name="shake-min-leg" type="i">
+      <range min="10" max="200"/>
+      <default>40</default>
+      <summary>Pixels to move between two changes of direction</summary>
+    </key>
+    <key name="toggle-shortcut" type="as">
+      <default><![CDATA[['<Super>z']]]></default>
+      <summary>Shows or hides the last used tray</summary>
+    </key>
+    <key name="last-tray" type="s">
+      <default>''</default>
+      <summary>Internal: id of the last used tray</summary>
+    </key>
+    <key name="positions" type="a{s(ii)}">
+      <default>{}</default>
+      <summary>Internal: where each tray was when it was last hidden</summary>
+    </key>
   </schema>
 </schemalist>

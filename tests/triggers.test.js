@@ -1,6 +1,6 @@
 // Run: gjs -m tests/triggers.test.js
 import {exit} from 'system';
-import {isFileDrag, placeNear} from '../droptray@dks75/lib/triggers.js';
+import {ShakeDetector, isFileDrag, placeNear} from '../droptray@dks75/lib/triggers.js';
 
 let failures = 0;
 function check(name, cond) {
@@ -42,4 +42,23 @@ for (const [name, at, size, wanted] of [
     ['too big: keeps the top-left corner on screen', [600, 400], [2000, 2000], [100, 32]],
 ])
     check(`placeNear ${name}`, `${placeNear(at, size, area)}` === `${wanted}`);
+
+/** Feeds x positions, one every `every` ms, to a detector with the default settings. */
+function shakes(xs, every) {
+    const detector = new ShakeDetector(3, 400, 40);
+    return xs.map((x, i) => detector.push(x, 1000 + i * every)).filter(hit => hit).length;
+}
+/** There and back `legs` times, `size` pixels each way in steps of 10. */
+const zigzag = (legs, size) => Array.from({length: legs * size / 10 + 1}, (_, i) => {
+    const at = i * 10 % (2 * size);
+    return 500 + (at <= size ? at : 2 * size - at);
+});
+check('shake: a real one, 100 px every 80 ms', shakes(zigzag(6, 100), 8) > 0);
+check('shake: mirrored', shakes(zigzag(6, 100).map(x => -x), 8) > 0);
+check('shake: one after a long straight move', shakes([...Array.from({length: 50}, (_, i) => i * 10), ...zigzag(6, 100)], 8) > 0);
+check('shake: two changes of direction are not enough', shakes(zigzag(3, 100), 8) === 0);
+check('shake: a slow wiggle is not one', shakes(zigzag(12, 100), 30) === 0);
+check('shake: short legs are not one', shakes(zigzag(20, 30), 4) === 0);
+check('shake: a fast straight move is not one', shakes(Array.from({length: 100}, (_, i) => i * 20), 4) === 0);
+check('shake: nor is a vertical one', shakes(new Array(100).fill(500), 8) === 0);
 exit(failures ? 1 : 0);

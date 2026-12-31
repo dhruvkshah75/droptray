@@ -34,3 +34,38 @@ export function keepInside([x, y], [width, height], area) {
         Math.max(area.y, Math.min(y, area.y + area.height - height)),
     ];
 }
+
+/** Recognises a quick left-right shake. Its state never grows, however long the drag. */
+export class ShakeDetector {
+    /**
+     * @param {number} reversals changes of direction that make a shake
+     * @param {number} windowMs time within which they must happen
+     * @param {number} minLeg pixels to move between two of them
+     */
+    constructor(reversals, windowMs, minLeg) {
+        this._windowMs = windowMs;
+        this._minLeg = minLeg;
+        this._times = new Array(reversals).fill(-Infinity); // of the last reversals, as a ring
+        this._next = 0;
+        this._direction = 0; // unknown until the first full leg
+        this._far = null; // the furthest point in that direction
+    }
+
+    /** Runs on every pointer move of a drag. Returns whether this move completes a shake. */
+    push(x, timeMs) {
+        this._far ??= x;
+        const moved = x - this._far;
+        if (moved * this._direction > 0)
+            this._far = x;
+        if (Math.abs(moved) < this._minLeg || moved * this._direction > 0)
+            return false;
+        const first = this._direction === 0;
+        this._direction = Math.sign(moved);
+        this._far = x;
+        if (first)
+            return false;
+        this._times[this._next] = timeMs;
+        this._next = (this._next + 1) % this._times.length;
+        return timeMs - this._times[this._next] <= this._windowMs; // now the oldest one
+    }
+}

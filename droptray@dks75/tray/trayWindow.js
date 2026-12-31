@@ -30,6 +30,7 @@ export const TrayWindow = GObject.registerClass(class TrayWindow extends Adw.Win
         this._app = app;
         this._id = tray.id;
         this.dragging = false; // one of our own files
+        this._folded = false; // folded up for now, whatever the store says
         this._confirming = false; // asking whether to delete the tray
         this._target = null; // the file whose menu is open
         this._files = new Gio.ListStore({item_type: TrayFile.$gtype});
@@ -67,27 +68,44 @@ export const TrayWindow = GObject.registerClass(class TrayWindow extends Adw.Win
         return this._app.store.find(this._id);
     }
 
-    /** Shows it unless it is already open. The extension reads the position from the title. */
-    showAt(x, y) {
+    /** Shown for a drag in progress, and nothing dropped into it yet. */
+    get offered() {
+        return this.title.endsWith(':drag');
+    }
+
+    /** From now on it stays open after the drag. */
+    keep() {
+        if (this.offered)
+            this.title = `droptray:tray:${this._id}:kept`;
+    }
+
+    /**
+     * Shows it unless it is already open. The extension reads the position from the title.
+     * @param {string} at "x,y", or "drag" to show it folded up for a drag
+     */
+    showAt(at) {
         if (this.visible)
             return;
+        this._folded = at === 'drag';
         this._confirming = false;
         this._selection.unselect_all();
         this.refresh();
         this._check([...this._files]);
-        this.title = `droptray:tray:${this._id}:${x},${y}`;
+        this.title = `droptray:tray:${this._id}:${at}`;
         this.visible = true;
         this._focusFiles();
     }
 
     hide() {
         this.visible = false;
+        this._name.stop_editing(true); // else it would still be open for editing when shown again
         this.application?.remove_window(this);
     }
 
     /** Draws the tray as it is in the store now. */
     refresh() {
-        const {name, expanded, items} = this._tray;
+        const {name, items} = this._tray;
+        const expanded = this._tray.expanded && !this._folded;
         this.update_property([Gtk.AccessibleProperty.LABEL], [`DropTray: ${name}`]);
         if (!this._name.editing)
             this._name.text = name;
@@ -188,6 +206,15 @@ export const TrayWindow = GObject.registerClass(class TrayWindow extends Adw.Win
         const text = this._name.get_first_child().get_first_child();
         text.ellipsize = Pango.EllipsizeMode.END;
         text.max_width_chars = 1;
+        // Its own drag and drop, of text, would take drags meant to move the tray and files dropped on the name.
+        for (const widget of [this._name, text]) {
+            const controllers = widget.observe_controllers();
+            for (let i = controllers.get_n_items() - 1; i >= 0; i--) {
+                const controller = controllers.get_item(i);
+                if (controller instanceof Gtk.DragSource || controller instanceof Gtk.DropTarget)
+                    widget.remove_controller(controller);
+            }
+        }
         this._count = new Gtk.Label({
             css_classes: ['count'], halign: Gtk.Align.START, valign: Gtk.Align.END, tooltip_text: 'Drag to take everything',
             cursor: Gdk.Cursor.new_from_name('grab', null),
@@ -312,7 +339,11 @@ export const TrayWindow = GObject.registerClass(class TrayWindow extends Adw.Win
             this._actions.add_action(action);
         };
         add('new', () => this._app.ShowTray(this._app.NewTray(''), -1, -1));
-        add('fold', () => store.expand(this._id, !this._tray.expanded));
+        add('fold', () => {
+            const expanded = this._tray.expanded && !this._folded;
+            this._folded = false;
+            store.expand(this._id, !expanded);
+        });
         add('delete', () => this._tray.items.length > 0 ? this._ask(true) : store.delete(this._id));
         add('open', () => this.openItem(this._target));
         add('reveal', () => this.reveal(this._target));

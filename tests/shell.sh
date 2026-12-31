@@ -5,6 +5,7 @@
 #   tests/shell.sh nested|headless              run until closed (Ctrl+C)
 #   tests/shell.sh nested|headless CMD ARGS...  run CMD against it, then stop it
 #
+# ZIP=FILE installs that release zip instead of using the source folder.
 # CMD gets $SHELL_PID and $SHELL_LOG.
 set -eu
 cd "$(dirname "$0")/.."
@@ -13,10 +14,18 @@ if [ "${1:-}" != --inside ]; then
     mode=$1
     root=$PWD/.nested/${RUN:-$mode}
     mkdir -p "$root/config" "$root/data/gnome-shell/extensions" "$root/state" "$root/cache"
-    ln -sfn "$PWD/droptray@dks75" "$root/data/gnome-shell/extensions/droptray@dks75"
     export SHELL_LOG="$root/shell.log" XDG_CONFIG_HOME="$root/config" XDG_DATA_HOME="$root/data" \
         XDG_STATE_HOME="$root/state" XDG_CACHE_HOME="$root/cache" \
         DROPTRAY_DIR="$root/DropTray" GVFS_DISABLE_FUSE=1 DROPTRAY_DEBUG="${DROPTRAY_DEBUG-1}"
+    extension=$root/data/gnome-shell/extensions/droptray@dks75
+    rm -rf "$extension" # a link to the source, or an unpacked zip
+    if [ -n "${ZIP:-}" ]; then
+        gnome-extensions install --force "$ZIP"
+        # The test hooks are not in the zip.
+        [ -z "$DROPTRAY_DEBUG" ] || cp droptray@dks75/lib/debug.js "$extension/lib/"
+    else
+        ln -s "$PWD/droptray@dks75" "$extension"
+    fi
     if [ "$mode" = headless ]; then
         export DROPTRAY_HEADLESS=1 GNOME_SHELL_SESSION_MODE=user
         unset DISPLAY WAYLAND_DISPLAY XAUTHORITY
