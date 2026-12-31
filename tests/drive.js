@@ -220,9 +220,8 @@ async function trayTests(files) {
     await pointer([['move', ...centre(await find('droptray:'))], ['press', 0, 0], ['release', 0, 0], ['wait', 100, 0]]);
     check('a click focuses the tray', (await find('droptray:')).focused);
 
-    await click(control(await find('droptray:'), 2)); // a tray offered during a drag is folded up
     const before = (await find('droptray:')).frame;
-    check('and its button unfolds it', before[2] === 300, `${before}`);
+    check('after the drop it is unfolded', before[2] === 300, `${before}`);
     const target = await openTarget();
     const got = [];
     for (let i = 0; i < files.length; i++)
@@ -343,7 +342,6 @@ async function triggerTests(files) {
     await withSource('files', files, async from => {
         await pointer([['press', 0, 0], ...line(from, [1100, 700]), ['wait', 300, 0]]);
         await pointer([...line([1100, 700], centre(await shown()), 5), ...release]);
-        await click(control(await shown(), 2));
         await sleep(400);
         const [, top, wide, high] = (await shown()).frame;
         check('unfolded near the bottom it stays on screen', wide === 300 && top + high <= 900, `${(await shown()).frame}`);
@@ -796,12 +794,16 @@ async function looksTests() {
         const present = await target.take(at(moved, COUNT));
         check('a missing file is left out', present.length === all.length - 2 && !present.includes(images[1]), `${present}`);
 
-        // Folded.
+        // Folded, with everything still selected.
+        await click(cell(moved, 0));
+        await pointer([['down', CTRL, 0], ['key', 97, 0], ['up', CTRL, 0], ['wait', 200, 0]]);
         await click(control(await shown(), 2));
         await pointer([['move', 1390, 890], ['wait', 400, 0]]);
         await shotTo('look-folded');
         const folded = await shown();
         check('folded up it is 220 wide', folded.frame[2] === 220 && folded.frame[3] < 140, `${folded.frame}`);
+        const small = await target.take([folded.frame[0] + 74, folded.frame[1] + 32]);
+        check('a drag of a small picture gives only that file', `${small}` === others[0], `${small}`);
         await drop([others[1]]);
         check('and still takes files', await trayCount() === all.length);
         await deleteTray();

@@ -8,7 +8,7 @@
 
 A lightweight GNOME Shell extension for GNOME 46 on Wayland.
 
-[![Three files are dragged out of Files, a tray appears next to the pointer and takes them, and after switching to the browser they are all dragged into a message at once](docs/demo.gif)](docs/demo.mp4)
+[![Seven files are dragged out of Files, a tray appears next to the pointer and takes them, and after switching to the browser just one picture is dragged out of it into a message](docs/demo.gif)](docs/demo.mp4)
 
 </div>
 
@@ -18,7 +18,7 @@ Dragging a file from one full-screen app to another means holding the mouse butt
 
 - **Appears when you need it.** Start dragging a file and the tray is there. Let go anywhere else and it leaves.
 - **Works between apps.** Files, browsers, editors, chat, upload fields: anything that can drag or take a file.
-- **Collects.** Fill one tray from several folders, then drag out one file, a selection, or everything at once.
+- **Gives back just what you need.** Collect seven files and drag out only the one you want. The rest stay. A selection, or everything at once, works too.
 - **Takes pictures from web pages.** An image dragged out of a browser is saved as a real file.
 - **Remembers.** Name as many trays as you like. They survive a restart and reopen where you left them.
 - **Costs nothing when idle.** No polling and no repeating timers ([measured](#performance)).
@@ -50,7 +50,7 @@ To uninstall, run `gnome-extensions uninstall droptray@dks75`. Your files and tr
 |---|---|
 | Put files down | Drag them, and drop them into the tray that appears |
 | Choose which tray | While dragging, rest on the top-bar icon and drop onto a name |
-| Take one file | Drag it out of the tray |
+| Take one file | Drag its picture out of the tray |
 | Take several | Ctrl+click them, then drag any of them |
 | Take everything | Drag the item count, under the tray's name |
 | Show or hide the last tray | <kbd>Super</kbd>+<kbd>Z</kbd> |
@@ -105,10 +105,10 @@ Measured in a test shell on Ubuntu 24.04, in % of one CPU core:
 
 | | GNOME Shell | Tray app |
 |---|---|---|
-| Idle for 60 s, extension off | 0.27% | – |
-| Idle for 60 s, extension on | 0.22% | – |
-| Dragging text for 10 s (DropTray ignores it) | 15.4% | – |
-| Dragging files for 10 s | 15.7% | 0.0% |
+| Idle for 60 s, extension off | 0.28% | – |
+| Idle for 60 s, extension on | 0.28% | – |
+| Dragging text for 10 s (DropTray ignores it) | 15.7% | – |
+| Dragging files for 10 s | 16.2% | 0.1% |
 | A tray open, untouched | 0.1% | 0.0% |
 
 Once the delay is over, the tray shows within about 10 ms, or 200 to 400 ms if the app has to start first.

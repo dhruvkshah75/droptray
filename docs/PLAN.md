@@ -172,7 +172,7 @@ tests/   *.test.js  dragsource.js  droptarget.js  drive.js  cpu.sh  shell.sh  re
 **Look** (Dhruv changed this during the checkpoint: a tray, not a sticky note, and no colours)
 - A tray seen from above: a rim around a sunken well where the files lie, and a lip in front with the name, count and buttons. Plain and neutral: it follows the light or dark theme and has no colours of its own.
 - **Expanded:** 300 px wide, 200–480 px tall, then it scrolls. Lip: tray name (click to rename), then "6 items · 14.2 MB". In the well, 3 columns of 80 px previews with a two-line name, size and a type badge such as `PDF`.
-- **Collapsed:** 220 px wide: up to 4 previews of 32 px in a shallow well, then "+N", and the lip. It still accepts drops.
+- **Collapsed:** 220 px wide: up to 4 previews of 32 px in a shallow well, then "+N", and the lip. Each preview can be dragged out by itself. It still accepts drops.
 - **Empty:** a tray icon and "Drop files here". While files are dragged over it, the well darkens and gets an outline.
 - Tray colours stay in `trays.json` and on D-Bus (checkpoint 3's contract), but nothing shows them any more.
 
@@ -301,5 +301,6 @@ GNOME 47–50 (49 replaces `Meta.WaylandClient.spawnv` with `new_subprocess`, an
 - `make drive-zip` installs the packed zip into an empty test shell (`ZIP=` in `tests/shell.sh`) and runs the trigger tests on it. `make drive-cpu` measures drags and an open tray.
 - The at-rest check of `drive-looks` can show 1–2 ticks when four or more shells run at once; alone it is 0.
 - `inhibit_system_shortcuts()` in the settings window makes the shell ask for permission first, so it is not used: a shortcut the desktop already uses simply cannot be picked.
+- A tray offered during a drag unfolds once something is dropped into it. Before, it stayed folded, where only the count could be dragged: that made taking everything the default. A tray that was folded up by hand stays folded. CPU, old and new version side by side, two runs: dragging files 16.2 and 16.3% / 15.6 and 16.7%, tray app 0.1% in all; idle off 0.28% / on 0.28%.
 - Not tested: a second monitor and full-screen apps (headless has one monitor), the shake by hand.
 - The recording in `docs/` was made in a headless shell with real Files and Chrome: one screenshot per pointer step, played at 20 fps, so its speed is not a measurement.

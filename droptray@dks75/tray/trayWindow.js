@@ -79,6 +79,14 @@ export const TrayWindow = GObject.registerClass(class TrayWindow extends Adw.Win
             this.title = `droptray:tray:${this._id}:kept`;
     }
 
+    /** Ends the folding up for a drag, so that every file can be seen and taken. */
+    unfold() {
+        if (!this._folded)
+            return;
+        this._folded = false;
+        this.refresh();
+    }
+
     /**
      * Shows it unless it is already open. The extension reads the position from the title.
      * @param {string} at "x,y", or "drag" to show it folded up for a drag
@@ -124,6 +132,7 @@ export const TrayWindow = GObject.registerClass(class TrayWindow extends Adw.Win
         label(this._fold, expanded ? 'Fold up' : 'Unfold');
         this._thumbs.forEach((thumb, i) => {
             thumb.visible = i < items.length;
+            thumb.tooltip_text = this._files.get_item(i)?.name ?? null;
             thumb.show(this._files.get_item(i));
         });
         this._more.label = items.length > FOLDED_THUMBS ? `+${items.length - FOLDED_THUMBS}` : '';
@@ -303,7 +312,17 @@ export const TrayWindow = GObject.registerClass(class TrayWindow extends Adw.Win
     /** What a tray that is folded up shows: its first few files. */
     _makeFolded() {
         const box = new Gtk.Box({css_classes: ['folded'], spacing: 8});
-        this._thumbs = Array.from({length: FOLDED_THUMBS}, () => new Thumb(32));
+        this._thumbs = Array.from({length: FOLDED_THUMBS}, (_, i) => {
+            const thumb = new Thumb(32);
+            thumb.cursor = Gdk.Cursor.new_from_name('grab', null);
+            // Just this one: a selection made before folding up cannot be seen now.
+            const file = () => [this._files.get_item(i)];
+            thumb.add_controller(dragSource(this, file, () => thumb.dragIcon));
+            const motion = new Gtk.EventControllerMotion();
+            motion.connect('enter', () => this._check(file()));
+            thumb.add_controller(motion);
+            return thumb;
+        });
         this._thumbs.forEach(t => box.append(t));
         this._more = new Gtk.Label({css_classes: ['count']});
         this._foldedEmpty = new Gtk.Label({label: 'Drop files here', height_request: 32, css_classes: ['dim-label']});

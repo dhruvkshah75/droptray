@@ -72,6 +72,7 @@ const TrayApp = GObject.registerClass(class TrayApp extends Adw.Application {
             return;
         if (uris.length > 0) {
             this.store.addItems(tray.id, uris);
+            this._windows.get(tray.id)?.unfold();
             this._used(tray.id);
         }
         if (message) {
