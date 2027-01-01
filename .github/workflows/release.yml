@@ -1,0 +1,80 @@
+name: Package DropTray
+
+on:
+  pull_request:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install GNOME 46 tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gnome-shell gjs gir1.2-gtk-4.0
+      - name: Test and package
+        run: |
+          make test
+          make pack
+      - name: Check release archive
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          source = Path("droptray@dks75")
+          excluded = {"lib/debug.js", "schemas/gschemas.compiled"}
+          expected = {
+              f.relative_to(source).as_posix()
+              for f in source.rglob("*")
+              if f.is_file() and f.relative_to(source).as_posix() not in excluded
+          }
+          with ZipFile("droptray@dks75.shell-extension.zip") as archive:
+              assert archive.testzip() is None, "ZIP CRC check failed"
+              files = {f.filename for f in archive.infolist() if not f.is_dir()}
+              assert files == expected, (expected - files, files - expected)
+              meta = json.loads(archive.read("metadata.json"))
+              assert meta["uuid"] == "droptray@dks75"
+              assert meta["shell-version"] == ["46"]
+              for name in expected:
+                  assert archive.read(name) == (source / name).read_bytes(), name
+          PY
+          glib-compile-schemas --strict --dry-run droptray@dks75/schemas
+          sha256sum droptray@dks75.shell-extension.zip > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: droptray-extension
+          path: |
+            droptray@dks75.shell-extension.zip
+            SHA256SUMS
+          if-no-files-found: error
+
+  draft-release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: droptray-extension
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum -c SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" \
+            droptray@dks75.shell-extension.zip SHA256SUMS \
+            --draft --verify-tag --generate-notes

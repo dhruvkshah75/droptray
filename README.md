@@ -30,6 +30,25 @@ Dragging a file from one full-screen app to another means holding the mouse butt
 
 You need GNOME 46 (Ubuntu 24.04, for example) on Wayland. Other versions are not supported yet.
 
+1. Download `droptray@dks75.shell-extension.zip` from the [latest published release](https://github.com/dhruvkshah75/droptray/releases/latest) (under **Assets**, not the source-code ZIP).
+2. In a terminal, install the downloaded ZIP:
+
+   ```bash
+   gnome-extensions install --force ~/Downloads/droptray@dks75.shell-extension.zip
+   ```
+
+   If you saved it elsewhere, use that path instead.
+3. **Log out and back in**, because GNOME on Wayland only finds new extensions at login. Then enable it:
+
+   ```bash
+   gnome-extensions enable droptray@dks75
+   ```
+
+No Git, Make or build tools are needed for the release ZIP. The same steps update an existing ZIP installation.
+
+<details>
+<summary>Build from source (development or before the first release)</summary>
+
 ```bash
 git clone https://github.com/dhruvkshah75/droptray.git
 cd droptray
@@ -37,11 +56,9 @@ make pack
 gnome-extensions install --force droptray@dks75.shell-extension.zip
 ```
 
-**Log out and back in**, because GNOME on Wayland only finds new extensions at login. Then:
+Log out and back in, then enable DropTray as above.
 
-```bash
-gnome-extensions enable droptray@dks75
-```
+</details>
 
 To uninstall, run `gnome-extensions uninstall droptray@dks75`. Your files and trays stay where they are.
 
